@@ -77,4 +77,16 @@ final class HTMLArtifactTests: XCTestCase {
         let after = await HTMLPreflight.errors(in: fixed, allowedHosts: [])
         XCTAssertEqual(after, [])
     }
+
+    /// $V_{rest}$ in einer HTML-Ausgabe ohne KaTeX: Verso setzt die Formel; Vorlagen in Skripten bleiben unberührt.
+    func testFormulasInHTMLAreRendered() async {
+        let page = "<!DOCTYPE html><html><body><b id=a>Ruhepotenzial ($V_{rest}$)</b><script>const x_1 = `${1 + 1}`;</script></body></html>"
+        let ready = HTMLArtifactRuntime.renderable(page, allowedHosts: [])
+        XCTAssertTrue(ready.contains("katex.min.js") && ready.contains("left: '\\\\('"))
+        let plain = "<html><body>Preis: 5 $ und 6 $<script>let s = `${a_b}`</script></body></html>"
+        XCTAssertEqual(HTMLArtifactRuntime.withFormulas(plain), plain)
+        let probe = page.replacingOccurrences(of: "</html>", with: "<script>setTimeout(() => { if (!document.querySelector('#a span')) throw new Error('keine Formel') }, 300)</script></html>")
+        let errors = await HTMLPreflight.errors(in: probe, allowedHosts: [])
+        XCTAssertEqual(errors, [])
+    }
 }

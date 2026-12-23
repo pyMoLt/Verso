@@ -129,6 +129,22 @@ nonisolated enum GuidedPrompts {
         return "In einer Abfrage waren diese Antworten falsch:\n\n\(list)\n\nErkläre zu jeder in zwei bis drei Sätzen, warum die richtige Antwort stimmt und wo der Denkfehler liegt. Stelle keine Fragen."
     }
 
+    static func fileContent(_ name: String) -> String {
+        let format = name.lowercased().hasSuffix("csv") ? " Erste Zeile: Spaltennamen. Spalten mit Semikolon trennen, jede Zeile gleich viele Spalten."
+            : name.lowercased().hasSuffix("tsv") ? " Erste Zeile: Spaltennamen. Spalten mit Tabulator trennen." : ""
+        return "\n\n[Schreibe nur den vollständigen Inhalt der Datei \(name), ohne Vorrede, ohne Erklärung, ohne Code.\(format)]"
+    }
+
+    static func fileWritten(_ name: String, content: String) -> String {
+        """
+
+
+        [Die Datei \(name) ist angelegt und liegt unter deiner Antwort. Inhalt:
+        \(content)
+        Sage in zwei bis vier Sätzen, was darin steht und wie man damit arbeitet. Wiederhole den Inhalt nicht.]
+        """
+    }
+
     static func compute(_ question: String, files: String) -> String {
         """
         Schreibe ein kurzes Python-Skript, das die Zahlen für diese Bitte berechnet und mit print beschriftet ausgibt (Name, Wert, Einheit). \

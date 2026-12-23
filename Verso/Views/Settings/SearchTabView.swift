@@ -5,31 +5,54 @@ import SwiftUI
 
 struct SearchTabView: View {
     @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject private var usage = ResearchUsageStore.shared
+    @State private var readsPages = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
+            SettingsPointer(text: L("Rechner, Quiz, Dateien und Python stehen unter „Werkzeuge & Python“."), button: L("Werkzeuge & Python")) { viewModel.openSettings(tab: SettingsTab.tools.rawValue) }
             searxngSection
+            pagesSection
             ResearchSettingsSections(viewModel: viewModel)
+        }
+        .onAppear { readsPages = ToolRegistry.shared.tool(named: "browse_url")?.isEnabled ?? false }
+        .onChange(of: viewModel.searchEnabled) { _, _ in readsPages = ToolRegistry.shared.tool(named: "browse_url")?.isEnabled ?? false }
+        .onChange(of: viewModel.maxBrowseCharacters) { _, _ in
+            viewModel.syncToolRegistry()
+            viewModel.saveSettings()
+        }
+        .onChange(of: readsPages) { _, on in
+            guard let tool = ToolRegistry.shared.tool(named: "browse_url"), tool.isEnabled != on else { return }
+            tool.isEnabled = on
+            viewModel.syncToolRegistry()
+            viewModel.saveSettings()
         }
     }
 
     private var searxngSection: some View {
-        settingsSection(icon: "magnifyingglass", title: L("Websuche & Browsing"), tint: DS.Accent.cyan) {
+        settingsSection(icon: "magnifyingglass", title: L("Websuche"), tint: DS.Accent.cyan) {
+            SearXNGCatalogView(viewModel: viewModel)
+        }
+    }
+
+    /// Webseiten öffnen, die in der Frage stehen oder die Suche findet.
+    private var pagesSection: some View {
+        settingsSection(icon: "doc.text.magnifyingglass", title: L("Webseiten lesen"), tint: DS.Accent.cyan) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
-                SearXNGCatalogView(viewModel: viewModel)
-
-                SettingsHairline()
-
-                    labeledField(L("Max. Zeichen pro Webseite")) {
-                        TextField("10000", value: $viewModel.maxBrowseCharacters, formatter: NumberFormatter())
-                            .modifier(SettingsFieldStyle(monospaced: true))
-                            .onChange(of: viewModel.maxBrowseCharacters) { _, _ in
-                                viewModel.syncToolRegistry()
-                                viewModel.saveSettings()
-                            }
-                            .settingHelp(L("Browsing nutzt das eingestellte Zeichen-Limit, um das Kontext-Fenster zu schonen."))
+                SettingsRow(title: L("Das Modell darf Seiten öffnen"), subtitle: L("Links aus deiner Frage und Treffer der Suche. Geht auch ohne Websuche.")) {
+                    HStack(spacing: DS.Space.s) {
+                        UsageBadge(counts: usage.counts(tool: "browse_url"))
+                        Toggle("", isOn: $readsPages).toggleStyle(.switch).labelsHidden().accessibilityLabel(L("Webseiten lesen"))
                     }
-                    .frame(width: 175)
+                }
+                SettingsHairline()
+                SettingsRow(title: L("Seiten merken"), subtitle: L("So lange stehen gelesene Seiten für Folgefragen bereit, ohne neu zu laden.")) {
+                    stepperBadge(L("\(Int(viewModel.documentCacheDuration / 60)) min"), value: Binding(get: { Int(viewModel.documentCacheDuration / 60) }, set: { viewModel.documentCacheDuration = Double($0 * 60) }), range: 1...60)
+                }
+                SettingsHairline()
+                SettingsRow(title: L("Zeichen je Webseite"), subtitle: L("So viel Text einer Seite bekommt das Modell. Weniger lässt mehr Platz für den Chat.")) {
+                    stepperBadge("\(viewModel.maxBrowseCharacters)", value: $viewModel.maxBrowseCharacters, range: 1_000...100_000, step: 1_000)
+                }
             }
         }
     }
@@ -159,8 +182,7 @@ private struct ResearchSettingsSections: View {
                         title: L("Fallback-Schwelle für Exa"),
                         subtitle: L("Exa wird befragt, wenn SearXNG weniger als \(viewModel.research.exaMinWebResults) Treffer liefert.")
                     ) {
-                        Stepper("", value: $viewModel.research.exaMinWebResults, in: 1...10)
-                            .labelsHidden()
+                        stepperBadge("\(viewModel.research.exaMinWebResults)", value: $viewModel.research.exaMinWebResults, range: 1...10)
                     }
                 }
             }
@@ -171,7 +193,7 @@ private struct ResearchSettingsSections: View {
                         title: L("Reranker-Modus"),
                         subtitle: L("Sortiert gefundene Textabsätze nach semantischer Relevanz zur Frage.")
                     ) {
-                        SoftDropdownMenu(label: viewModel.research.rerankerMode.label, width: 210) {
+                        SoftDropdownMenu(label: viewModel.research.rerankerMode.label, width: 260) {
                             ForEach(RerankerMode.allCases, id: \.self) { mode in
                                 Button {
                                     viewModel.research.rerankerMode = mode
@@ -419,8 +441,8 @@ private struct ResearchSettingsSections: View {
                     SettingsHairline()
 
                     SettingsRow(
-                        title: L("Recherche-Cache Dauer"),
-                        subtitle: L("Wie lange Suchergebnisse und Webseiten gecacht bleiben."),
+                        title: L("Suchergebnisse merken"),
+                        subtitle: L("Dieselbe Suche fragt in dieser Zeit nicht noch einmal nach."),
                         icon: "clock.arrow.circlepath",
                         tint: DS.Accent.cyan,
                         help: L("Wiederholte Suchen nach denselben Themen nutzen den Cache (1–60 min, Standard 10 min).")

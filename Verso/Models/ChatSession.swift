@@ -262,6 +262,8 @@ struct ChatSession: Identifiable, Codable {
     var kind: SessionKind?
     /// Begriff bei „Erklär's mir zurück“.
     var explainTerm: String?
+    /// Dokument, zu dem im Overlay gefragt wurde: Beim nächsten Mal geht es in diesem Chat weiter.
+    var document: DocumentSource?
 
     /// Lokalisierter Anzeigetitel: Unbenannte Chats heißen je nach Sprache „New Chat“ oder „Neuer Chat“.
     var displayTitle: String {

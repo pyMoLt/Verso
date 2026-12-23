@@ -18,6 +18,8 @@ class GlobalHotkeyManager {
 
     // action → Callback (gesetzt vom AppDelegate)
     var handlers: [HotkeyAction: () -> Void] = [:]
+    /// Beim Loslassen (Sprechtaste).
+    var releaseHandlers: [HotkeyAction: () -> Void] = [:]
 
     private init() {
         installCarbonHandler()
@@ -83,10 +85,9 @@ class GlobalHotkeyManager {
     // MARK: - Carbon-Event-Handler (einmalig installieren)
 
     private func installCarbonHandler() {
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        let eventTypes = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         // Statische C-Closure: kein Zugriff auf `self` direkt → über shared singleton
         InstallEventHandler(
             GetApplicationEventTarget(),
@@ -98,18 +99,18 @@ class GlobalHotkeyManager {
                     MemoryLayout<EventHotKeyID>.size, nil, &hkID
                 )
                 guard err == noErr else { return noErr }
-                GlobalHotkeyManager.shared.handleHotKeyEvent(id: hkID.id)
+                GlobalHotkeyManager.shared.handleHotKeyEvent(id: hkID.id, isRelease: GetEventKind(event) == UInt32(kEventHotKeyReleased))
                 return noErr
             },
-            1, &eventType, nil, nil
+            eventTypes.count, eventTypes, nil, nil
         )
     }
 
-    private func handleHotKeyEvent(id: UInt32) {
+    private func handleHotKeyEvent(id: UInt32, isRelease: Bool) {
         // Suche die Aktion zu dieser ID
         for (action, entry) in registrations where entry.id == id {
             DispatchQueue.main.async {
-                self.handlers[action]?()
+                (isRelease ? self.releaseHandlers : self.handlers)[action]?()
             }
             return
         }

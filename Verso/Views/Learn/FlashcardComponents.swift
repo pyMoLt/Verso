@@ -219,7 +219,7 @@ struct MistakeLogView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
-            HStack(spacing: DS.Space.s) {
+            FlowRow(spacing: DS.Space.m) {
                 Button {
                     viewModel.startMistakeTraining()
                     onStartTraining()
@@ -229,7 +229,6 @@ struct MistakeLogView: View {
                 .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
                 .disabled(viewModel.openMistakes.isEmpty)
                 .help(L("Startet einen neuen Chat, der genau diese Fehler mit abgewandelten Quizfragen übt"))
-                Spacer()
                 Toggle(L("Erledigte zeigen"), isOn: $showResolved).toggleStyle(.switch).smallControl().uiFont(.caption)
                 Button(L("Erledigte entfernen")) { viewModel.removeResolvedMistakes() }
                     .buttonStyle(.plain).uiFont(.caption).foregroundStyle(.secondary)

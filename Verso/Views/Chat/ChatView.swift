@@ -647,6 +647,7 @@ struct ChatView: View {
                         if messagesToShow.isEmpty {
                             emptyChatState
                         } else {
+                            if let document = session.document { DocumentSourceChip(document: document) }
                             let items = ChatRowItem.items(from: messagesToShow)
                             ForEach(items) { item in
                                 switch item {
@@ -686,6 +687,9 @@ struct ChatView: View {
                     }
                 ))
             }
+            // Eigene Scrollfläche je Chat: Sonst behält die Liste gelegentlich die geschätzte Höhe des
+            // vorigen Chats und zeigt eine Stelle, an der nichts steht (kurzer Chat wirkt leer).
+            .id(viewModel.activeSessionId)
             // Sanftes Ein-/Ausblenden oben und unten am Übergang zu Header und Composer
             .mask(
                 VStack(spacing: 0) {

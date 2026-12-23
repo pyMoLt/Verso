@@ -62,7 +62,8 @@ final class QuizCardTool: AppTool {
     let description = """
 Stellt dem Nutzer eine Abfrage als interaktive Karte (Multiple Choice oder Freitext) – ideal im \
 Tutor-Modus, um Verständnis zu prüfen. Nach dem Aufruf NICHT weiterschreiben: Die App wartet auf \
-die Antwort des Nutzers und schickt sie dir; dann gib kurzes Feedback. Eine Frage pro Karte.
+die Antwort des Nutzers und schickt sie dir; dann gib kurzes Feedback. Eine Frage pro Karte. \
+Eine Karte ersetzt keine Antwort: Hat der Nutzer etwas gefragt, erkläre es vorher vollständig im Text.
 """
     let parameters: [String: Any] = [
         "type": "object",

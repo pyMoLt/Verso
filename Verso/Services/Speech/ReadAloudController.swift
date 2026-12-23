@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import AVFoundation
 import Combine
 import WebKit
@@ -13,6 +14,8 @@ struct ReadAloudMessageAudio {
     var lastUsed = Date()
     /// Dauer auch der wieder verworfenen Sätze, damit die Zeitleiste stehen bleibt.
     var durations: [Int: Double] = [:]
+    /// Es kann noch Text dazukommen (laufende Antwort, Dokument im Overlay): Am Ende wird gewartet statt beendet.
+    var isOpen = false
 
     var seconds: Double { audio.values.reduce(0) { $0 + $1.duration } }
 
@@ -28,6 +31,8 @@ struct ReadAloudMessageAudio {
 struct ReadAloudCache {
     private(set) var messages: [UUID: ReadAloudMessageAudio] = [:]
     private(set) var sessionId: UUID?
+    /// Vorgelesene Dokumente gehören zu keinem Chat und bleiben beim Chat-Wechsel.
+    var documents: Set<UUID> = []
 
     subscript(id: UUID) -> ReadAloudMessageAudio? {
         get { messages[id] }
@@ -37,7 +42,7 @@ struct ReadAloudCache {
     /// Anderer Chat: alles verwerfen.
     mutating func switchSession(_ id: UUID?) {
         guard id != sessionId else { return }
-        messages.removeAll()
+        messages = messages.filter { documents.contains($0.key) }
         sessionId = id
     }
 
@@ -81,6 +86,15 @@ final class ReadAloudClock: ObservableObject {
     func update(prepared: Double) { if abs(self.prepared - prepared) >= 0.01 || prepared == 0 || prepared == 1 { self.prepared = prepared } }
 }
 
+/// Laufender Satz und laufendes Wort, für Untertitel und den Rahmen im Overlay. Getrennt, weil es mehrmals je Sekunde wechselt.
+@MainActor
+final class ReadAloudPlace: ObservableObject {
+    struct Spot: Equatable { var segment = 0, word = 0 }
+    @Published fileprivate(set) var spot = Spot()
+
+    fileprivate func move(to spot: Spot) { if spot != self.spot { self.spot = spot } }
+}
+
 @MainActor
 final class ReadAloudController: ObservableObject {
     static let shared = ReadAloudController()
@@ -91,8 +105,11 @@ final class ReadAloudController: ObservableObject {
     @Published private(set) var messageId: UUID?
     @Published private(set) var sessionId: UUID?
     /// Bewusst nicht @Published (siehe `ReadAloudClock`).
-    private(set) var currentSegment = 0
+    private(set) var currentSegment = 0 { didSet { if currentSegment != oldValue { place.move(to: .init(segment: currentSegment)) } } }
     let clock = ReadAloudClock()
+    let place = ReadAloudPlace()
+    /// Alles Bekannte ist gelesen, es fehlt neuer Text.
+    @Published private(set) var isWaitingForText = false
     @Published var speed: Double = 1.0 { didSet { player.rate = Float(speed) } }
     @Published var errorMessage: String?
 
@@ -102,6 +119,8 @@ final class ReadAloudController: ObservableObject {
     private let player = ReadAloudPlayer()
     private var cache = ReadAloudCache()
     private var generationTask: Task<Void, Never>?
+    private var isGenerating = false
+    private var endedFollowing: UUID?
     private var ticker: Timer?
     private var lastHighlight: (segment: Int, word: Int)?
     private var pendingSpeak: CheckedContinuation<Void, Never>?
@@ -109,6 +128,15 @@ final class ReadAloudController: ObservableObject {
 
     private init() {
         player.onSegmentFinished = { [weak self] index in self?.segmentFinished(index) }
+        // Mac schläft, Bildschirm aus oder gesperrt: anhalten, statt ins Leere zu lesen.
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.state == .playing { self?.togglePause() } }
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.state == .playing { self?.togglePause() } }
+        }
         ReadAloudHighlighter.shared.onTap = { [weak self] messageId, segment, word in
             guard self?.messageId == messageId else { return }
             self?.jump(toSegment: segment, word: word)
@@ -146,18 +174,88 @@ final class ReadAloudController: ObservableObject {
             if settings.start == .instant { segments = ReadAloudPreparer.splittingStart(segments, at: segment) }
             cache[messageId] = ReadAloudMessageAudio(segments: segments)
         }
+        begin(messageId, at: segment)
+    }
+
+    private func begin(_ messageId: UUID, at segment: Int) {
         guard let entry = cache[messageId] else { return }
         player.reset()
         player.rate = Float(speed)
         for (index, audio) in entry.audio { player.add(audio, index: index) }
         ReadAloudHighlighter.shared.prepare(messageId: messageId, probes: entry.segments.map(\.display))
-        let first = min(max(0, segment), entry.segments.count - 1)
+        let first = max(0, min(segment, entry.segments.count - 1))
         currentSegment = first
+        place.move(to: .init(segment: first))
+        isWaitingForText = false
         state = .preparing
         clock.update(elapsed: timeline.start(of: first), total: timeline.total)
         generate(messageId: messageId, from: first)
         beginIfReady()
         startTicker()
+    }
+
+    // MARK: Wachsender Text (Overlay, laufende Antwort)
+
+    /// Gehört das laufende Vorlesen zu einem Dokument statt zu einem Chat?
+    var isReadingDocument: Bool { messageId.map(cache.documents.contains) ?? false }
+
+    /// Liest Sätze eines Dokuments vor. Weitere kommen mit `append` dazu.
+    func start(document id: UUID, segments: [ReadAloudSegment], at segment: Int = 0) {
+        errorMessage = nil
+        if messageId != id { stopPlayback(clearHighlight: true) }
+        messageId = id
+        sessionId = nil
+        cache.documents.insert(id)
+        if cache[id] == nil { cache[id] = ReadAloudMessageAudio(segments: segments, isOpen: true) }
+        begin(id, at: segment)
+    }
+
+    /// Bekannte Sätze eines Dokuments (auch wenn gerade etwas anderes vorgelesen wird).
+    func knownSegments(_ id: UUID) -> [ReadAloudSegment] { cache[id]?.segments ?? [] }
+
+    /// Neue Sätze ans Ende hängen. Wartet das Vorlesen darauf, geht es weiter.
+    func append(_ segments: [ReadAloudSegment], to id: UUID) {
+        guard !segments.isEmpty, let count = cache[id]?.segments.count else { return }
+        cache[id]?.segments += segments.enumerated().map { offset, segment in
+            var segment = segment
+            segment.index = count + offset
+            return segment
+        }
+        guard messageId == id, isActive else { return }
+        if !isReadingDocument { ReadAloudHighlighter.shared.prepare(messageId: id, probes: self.segments.map(\.display)) }
+        isWaitingForText = false
+        if !isGenerating { generate(messageId: id, from: currentSegment) }
+        beginIfReady()
+    }
+
+    func forget(document id: UUID) {
+        if messageId == id { stop() }
+        cache[id] = nil
+        cache.documents.remove(id)
+    }
+
+    /// Eine Antwort schon vorlesen, während das Modell noch schreibt.
+    func follow(messageId: UUID, sessionId: UUID, markdown: String, isFinal: Bool) {
+        // Vom Nutzer beendet: nicht beim nächsten Textstück wieder anfangen.
+        guard endedFollowing != messageId else { return }
+        if self.messageId != messageId {
+            guard !markdown.isEmpty else { return }
+            stopPlayback(clearHighlight: true)
+            errorMessage = nil
+            cache.switchSession(sessionId)
+            self.messageId = messageId
+            self.sessionId = sessionId
+            cache[messageId] = ReadAloudMessageAudio(segments: [], isOpen: true)
+            begin(messageId, at: 0)
+        }
+        guard isActive, let known = cache[messageId]?.segments.count, cache[messageId]?.isOpen == true else { return }
+        let all = ReadAloudPreparer.segments(from: isFinal ? markdown : ReadAloudPreparer.closedPart(markdown), fixedLanguage: settings.fixedLanguage,
+                                             fallback: appLanguage, formulaMode: settings.formulaMode == .model ? .simple : settings.formulaMode)
+        // Der letzte Satz ist vielleicht noch nicht fertig geschrieben.
+        append(Array((isFinal ? all : all.dropLast()).dropFirst(known)), to: messageId)
+        guard isFinal else { return }
+        cache[messageId]?.isOpen = false
+        if isWaitingForText || cache[messageId]?.segments.isEmpty == true { stop() }
     }
 
     /// Vorbereitung vor dem ersten Satz (Formeln umschreiben): Die Leiste zeigt schon „lädt“.
@@ -183,6 +281,7 @@ final class ReadAloudController: ObservableObject {
         player.reset()
         player.rate = Float(speed)
         lastHighlight = nil
+        timing = nil
         state = .preparing
         generate(messageId: messageId, from: currentSegment)
     }
@@ -243,6 +342,7 @@ final class ReadAloudController: ObservableObject {
     private func seek(to index: Int, offset: Double) {
         guard let messageId else { return }
         currentSegment = index
+        isWaitingForText = false
         if player.has(index) {
             beginPlayback(at: index, offset: offset, keepPaused: state == .paused)
         } else {
@@ -254,6 +354,7 @@ final class ReadAloudController: ObservableObject {
     }
 
     func stop() {
+        if let messageId, cache[messageId]?.isOpen == true, !isReadingDocument { endedFollowing = messageId }
         stopPlayback(clearHighlight: true)
         messageId = nil
         state = .idle
@@ -262,6 +363,7 @@ final class ReadAloudController: ObservableObject {
 
     /// Chat gewechselt: Audio verwerfen, Wiedergabe beenden.
     func sessionChanged(to id: UUID?) {
+        guard !isReadingDocument else { return cache.switchSession(id) }
         guard id != sessionId else { return }
         if isActive { stop() }
         cache.switchSession(id)
@@ -271,6 +373,8 @@ final class ReadAloudController: ObservableObject {
     private func stopPlayback(clearHighlight: Bool) {
         generationTask?.cancel()
         generationTask = nil
+        isGenerating = false
+        isWaitingForText = false
         player.stop()
         ticker?.invalidate()
         ticker = nil
@@ -311,7 +415,8 @@ final class ReadAloudController: ObservableObject {
         guard entry.audio[currentSegment] != nil else { return }
         // Mehr als die Speichergrenze lässt sich nicht vorhalten.
         let isFull = entry.seconds >= keepSeconds
-        let ready = switch settings.start {
+        // Wächst der Text noch, gibt es kein „ganz erzeugt“.
+        let ready = switch entry.isOpen && settings.start == .complete ? .buffered : settings.start {
         case .instant: true
         case .complete: missing.isEmpty || isFull
         case .buffered:
@@ -342,30 +447,46 @@ final class ReadAloudController: ObservableObject {
     /// Erzeugt zuerst rund um die Startstelle, dann bis zum Ende, dann den Anfang (`ReadAloudPreparer.order`).
     private func generate(messageId: UUID, from start: Int) {
         generationTask?.cancel()
-        guard let entry = cache[messageId] else { return }
-        let order = ReadAloudPreparer.order(from: start, count: entry.segments.count)
+        guard cache[messageId] != nil else { return }
         let settings = self.settings
+        isGenerating = true
         generationTask = Task { [weak self] in
-            for index in order {
-                guard !Task.isCancelled, let self else { return }
-                guard self.cache[messageId]?.audio[index] == nil, let segment = self.cache[messageId]?.segments[index] else { continue }
+            var skipped: Set<Int> = []
+            var retried: Set<Int> = [], failedInARow = 0
+            // Die Reihenfolge jedes Mal neu bestimmen: Es können Sätze dazugekommen sein.
+            while !Task.isCancelled, let self, let entry = self.cache[messageId] {
+                guard let index = ReadAloudPreparer.order(from: start, count: entry.segments.count)
+                    .first(where: { entry.audio[$0] == nil && !skipped.contains($0) }) else { self.isGenerating = false; return }
+                let segment = entry.segments[index]
                 guard let voice = SpeechEngineHost.shared.voice(for: segment.language, settings: settings) else {
                     self.errorMessage = SpeechEngineError.noVoice.localizedDescription
                     self.stop()
                     return
                 }
-                guard await self.makeRoom(for: index, messageId: messageId) else { continue }
+                guard await self.makeRoom(for: index, messageId: messageId) else { skipped.insert(index); continue }
                 do {
                     let audio = try await SpeechEngineHost.shared.synthesize(segment.spoken, voice: voice, speed: settings.speed)
                     guard !Task.isCancelled, self.messageId == messageId else { return }
+                    failedInARow = 0
                     self.store(audio, index: index, messageId: messageId)
                 } catch is CancellationError {
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
                     self.log.error("Vorlesen: \(error.localizedDescription, privacy: .public)")
+                    // Ein misslungener Satz beendet nicht das Vorlesen: noch einmal versuchen, dann überspringen.
+                    if !(error is SpeechEngineError), retried.insert(index).inserted {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        continue
+                    }
+                    failedInARow += 1
+                    if !(error is SpeechEngineError), failedInARow < 3, self.messageId == messageId {
+                        self.store(SynthesizedAudio(samples: [], sampleRate: ReadAloudPlayer.sampleRate, wordStarts: nil), index: index, messageId: messageId)
+                        continue
+                    }
                     self.errorMessage = (error as? SpeechEngineError)?.localizedDescription
                         ?? SpeechEngineError.failed(UserFacingError.reason(error)).localizedDescription
+                    self.isGenerating = false
                     if self.state == .preparing { self.stop() }
                     return
                 }
@@ -392,7 +513,12 @@ final class ReadAloudController: ObservableObject {
 
     private func segmentFinished(_ index: Int) {
         guard let messageId, let entry = cache[messageId] else { return }
-        if index >= entry.segments.count - 1 {
+        if index >= entry.segments.count - 1, entry.isOpen {
+            // Alles Bekannte gelesen: warten, bis neuer Text kommt.
+            currentSegment = entry.segments.count
+            state = .preparing
+            isWaitingForText = true
+        } else if index >= entry.segments.count - 1 {
             // Ende der Nachricht.
             stop()
         } else if !player.has(index + 1) {
@@ -406,22 +532,43 @@ final class ReadAloudController: ObservableObject {
 
     private func startTicker() {
         ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        timer.tolerance = 0.02
+        ticker = timer
+    }
+
+    /// Wortzeiten und Lage des laufenden Satzes. Einmal je Satz berechnet: Zwölfmal pro Sekunde wäre es
+    /// der größte Posten beim Vorlesen.
+    private struct SentenceTiming {
+        var messageId: UUID, index: Int, known: Int
+        var starts: [Double], words: [Int], begin: Double, total: Double
+    }
+    private var timing: SentenceTiming?
+
+    private func timing(_ index: Int, of messageId: UUID) -> SentenceTiming? {
+        guard let entry = cache[messageId], entry.segments.indices.contains(index) else { return nil }
+        // Kommt ein Satz dazu, ändert sich die Gesamtdauer.
+        if let timing, timing.messageId == messageId, timing.index == index, timing.known == entry.durations.count { return timing }
+        let line = timeline
+        let new = SentenceTiming(messageId: messageId, index: index, known: entry.durations.count, starts: entry.wordStarts(index),
+                                 words: entry.segments[index].displayWords, begin: line.start(of: index), total: line.total)
+        timing = new
+        return new
     }
 
     private func tick() {
-        guard let messageId, let entry = cache[messageId] else { return }
-        let line = timeline
-        guard state == .playing || state == .paused else { return }
+        guard state == .playing, let messageId else { return }
         let position = player.position
+        guard let timing = timing(position.index, of: messageId) else { return }
         currentSegment = position.index
-        clock.update(elapsed: line.start(of: position.index) + position.offset, total: line.total)
-        let spokenWord = ReadAloudTimeline.wordIndex(at: position.offset, starts: entry.wordStarts(position.index))
-        let word = entry.segments[position.index].displayWord(forSpoken: spokenWord)
+        clock.update(elapsed: timing.begin + position.offset, total: timing.total)
+        let spokenWord = ReadAloudTimeline.wordIndex(at: position.offset, starts: timing.starts)
+        let word = timing.words.isEmpty ? 0 : timing.words[min(max(0, spokenWord), timing.words.count - 1)]
         if lastHighlight?.segment != position.index || lastHighlight?.word != word {
             lastHighlight = (position.index, word)
+            place.move(to: .init(segment: position.index, word: word))
             ReadAloudHighlighter.shared.show(messageId: messageId, segment: position.index, word: word)
         }
     }
@@ -530,7 +677,13 @@ final class ReadAloudHighlighter: ObservableObject {
     /// Der laufende Satz liegt bei `top` (Seitenkoordinaten der Nachricht).
     func handlePlace(in webView: WKWebView, top: CGFloat, height: CGFloat) {
         places[ObjectIdentifier(webView)] = (WeakWebView(webView), top, height)
-        if isFollowing { scroll(webView, top: top, height: height) }
+        guard isFollowing else { return }
+        scroll(webView, top: top, height: height)
+        // Beim Start ordnet sich der Verlauf noch (Leiste erscheint): kurz danach noch einmal nachsehen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak webView] in
+            guard let self, let webView, self.isFollowing, let place = self.places[ObjectIdentifier(webView)], place.top == top else { return }
+            self.scroll(webView, top: top, height: height)
+        }
     }
 
     func resumeFollowing() {
@@ -649,12 +802,18 @@ final class ReadAloudHighlighter: ObservableObject {
       function show(seg, word){
         if (!window.CSS || !CSS.highlights) return;
         var span = spans[seg];
-        if (span && seg !== lastSeg) { lastSeg = seg; report(span); }
+        if (span && seg !== lastSeg) { lastSeg = seg; report(span); repaint(); }
         if (!span) { paint(sentenceMark, null); paint(wordMark, null); return; }
         paint(sentenceMark, rangeFor(span[0], span[1]));
         var w = words(span[0], span[1]);
         var pick = w[Math.min(word, w.length - 1)];
         paint(wordMark, pick ? rangeFor(pick[0], pick[1]) : null);
+      }
+      // WebKit löscht beim Weiterrücken nur die Textzeile; der höhere Hintergrund ließ schmale Farbreste
+      // stehen. Einmal je Satz den ganzen Text neu zeichnen.
+      function repaint(){
+        var root = document.getElementById('content') || document.body;
+        requestAnimationFrame(function(){ root.style.opacity = root.style.opacity === '0.999' ? '' : '0.999'; });
       }
       // Lage des Satzes an die App, damit der Chat mitscrollt.
       function report(span){
@@ -666,7 +825,7 @@ final class ReadAloudHighlighter: ObservableObject {
       function clear(){
         lastSeg = -1;
         spans = []; delete document.body.dataset.reading;
-        paint(sentenceMark, null); paint(wordMark, null);
+        paint(sentenceMark, null); paint(wordMark, null); repaint();
       }
       document.addEventListener('click', function(e){
         if (document.body.dataset.reading !== "1") return;

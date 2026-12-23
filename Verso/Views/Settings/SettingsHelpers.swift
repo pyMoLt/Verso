@@ -212,6 +212,7 @@ struct SettingsFieldStyle: ViewModifier {
 struct SoftActionButtonStyle: ButtonStyle {
     var tint: Color = DS.Ink.accent
     var prominent: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -231,6 +232,9 @@ struct SoftActionButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: DS.Radius.small, style: .continuous)
                     .stroke(prominent ? Color.clear : tint.opacity(0.22), lineWidth: 0.75)
             )
+            // Gesperrt sieht man es: blass und ohne Farbe.
+            .saturation(isEnabled ? 1 : 0.25)
+            .opacity(isEnabled ? 1 : 0.6)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
     }
 }
@@ -242,6 +246,7 @@ struct SoftDropdownMenu<MenuContent: View>: View {
     var iconTint: Color = DS.Accent.indigo
     var width: CGFloat? = nil
     @ViewBuilder let menuContent: () -> MenuContent
+    @Environment(\.uiScale) private var scale
 
     var body: some View {
         Menu {
@@ -266,7 +271,7 @@ struct SoftDropdownMenu<MenuContent: View>: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .frame(width: width, alignment: .leading)
+            .frame(width: width.map { $0 * max(1, scale) }, alignment: .leading)
             .frame(minHeight: 30)
             .background(
                 RoundedRectangle(cornerRadius: DS.Radius.small, style: .continuous)
@@ -399,5 +404,21 @@ struct TuningStepper: View {
                      value: Binding(get: { viewModel.tuning[keyPath: value] },
                                     set: { viewModel.tuning[keyPath: value] = min(max($0, range.lowerBound), range.upperBound) }),
                      range: range, step: step)
+    }
+}
+
+/// Verweis auf die Seite, auf der man etwas vielleicht zuerst gesucht hätte.
+struct SettingsPointer: View {
+    let text: String, button: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Space.m) {
+            Image(systemName: "signpost.right").uiFont(size: 13, weight: .medium).foregroundStyle(DS.Ink.accent)
+            Text(text).uiFont(size: 12.5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Button(button, action: action).buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent)).fixedSize()
+        }
+        .padding(DS.Space.m)
+        .background(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).fill(DS.Surface.chip))
     }
 }

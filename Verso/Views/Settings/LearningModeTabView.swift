@@ -268,10 +268,10 @@ struct LearningModeTabView: View {
                         tint: DS.Accent.indigo
                     ) {
                         SoftDropdownMenu(
-                            label: selectedPromptStyle.rawValue,
+                            label: L(dynamic: selectedPromptStyle.rawValue),
                             icon: selectedPromptStyle.symbol,
                             iconTint: DS.Accent.indigo,
-                            width: 240
+                            width: 250
                         ) {
                             ForEach(LearningStyle.allCases, id: \.self) { style in
                                 Button {

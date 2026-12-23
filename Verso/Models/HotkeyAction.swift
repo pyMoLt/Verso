@@ -14,6 +14,7 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
     case overview = "overview"
     case explainClipboard = "explainClipboard"
     case readAnswer = "readAnswer"
+    case overlay, overlayMode, overlayPlay, readSelection, talk
 
     var id: String { rawValue }
 
@@ -28,6 +29,11 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .overview: return L("Übersicht ein-/ausblenden")
         case .explainClipboard: return L("Zwischenablage erklären")
         case .readAnswer: return L("Letzte Antwort vorlesen")
+        case .overlay: return L("Overlay öffnen")
+        case .overlayMode: return L("Overlay: Durchgreifen/Markieren")
+        case .overlayPlay: return L("Overlay: Vorlesen und Pause")
+        case .readSelection: return L("Auswahl vorlesen (systemweit)")
+        case .talk: return L("Sprechtaste (halten)")
         }
     }
 
@@ -44,6 +50,9 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .overview: return L("Dasselbe Fenster wie beim Klick auf das Menüleisten-Symbol.")
         case .explainSelection: return L("Markierten Text aus jeder App. Braucht die Berechtigung „Bedienungshilfen“.")
         case .readAnswer: return L("Noch einmal drücken hält an.")
+        case .overlay: return L("Legt den Rahmen um das vorderste Fenster. Noch einmal: Cursor ins Fragefeld, danach schließen.")
+        case .readSelection: return L("Markierten Text aus jeder App. Braucht die Berechtigung „Bedienungshilfen“.")
+        case .talk: return L("Im Overlay: gedrückt halten und sprechen. Beim Loslassen steht der Text im Feld.")
         default: return nil
         }
     }
@@ -59,8 +68,16 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .overview: return "menubar.rectangle"
         case .explainClipboard: return "doc.on.clipboard"
         case .readAnswer: return "speaker.wave.2"
+        case .overlay: return "viewfinder"
+        case .overlayMode: return "highlighter"
+        case .overlayPlay: return "playpause"
+        case .readSelection: return "text.line.first.and.arrowtriangle.forward"
+        case .talk: return "mic"
         }
     }
+
+    /// Gehört zum Overlay und verschwindet mit dessen Schalter.
+    var needsOverlay: Bool { [.overlay, .overlayMode, .overlayPlay, .readSelection, .talk].contains(self) }
 }
 
 // MARK: - Hotkey-Modell
@@ -107,6 +124,7 @@ struct Hotkey: Codable, Equatable {
         // Modell danach – benötigt die Bedienungshilfen-Berechtigung (siehe AppDelegate).
         .explainSelection: Hotkey(keyCode: 14, modifiers: Int(cmdKey) | Int(optionKey)), // ⌘⌥E
         .miniWindow: Hotkey(keyCode: 9, modifiers: Int(controlKey) | Int(shiftKey)), // ⌃⇧V
+        .overlay: Hotkey(keyCode: 31, modifiers: Int(controlKey) | Int(shiftKey)), // ⌃⇧O
     ]
 
     // MARK: - keyCode → lesbarer String

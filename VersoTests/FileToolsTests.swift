@@ -141,6 +141,8 @@ final class FileToolsTests: XCTestCase {
         XCTAssertEqual(QuizCardTool.balanced("Weil es so ist.\""), "Weil es so ist.")
         XCTAssertEqual(QuizCardTool.balanced("Das heißt \"Affinität\""), "Das heißt \"Affinität\"")
         XCTAssertEqual(QuizText.tex("$K_m^{app}$ steigt"), "Kₘᵃᵖᵖ steigt")
+        XCTAssertEqual(QuizText.tex("$V_{\\max}$ bei $\\ln Q$"), "Vₘₐₓ bei ln Q")
+        XCTAssertEqual(String(ReadableText.rich("$V_{\\max}$ und $\\chi_0$", size: 13).characters), "Vmax und χ0")
     }
 
     func testOMLXReportsVision() {
@@ -247,8 +249,8 @@ final class FileToolsTests: XCTestCase {
         XCTAssertTrue(ChatViewModel.placedOutputs(in: [tool, artifact, ChatMessage(role: "assistant", content: "Ohne Nummer")]).isEmpty)
     }
 
-    /// Das eigene Bild geht nur in der laufenden Runde mit – der Chat bleibt klein.
-    func testModelSeesItsPlotOnlyInTheCurrentTurn() throws {
+    /// Die letzte eigene Grafik bleibt für Rückfragen sichtbar, ältere fallen weg – der Chat bleibt klein.
+    func testModelKeepsSeeingItsLatestPlot() throws {
         let vm = ChatViewModel()
         let image = NSImage(size: NSSize(width: 40, height: 30), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
         let png = try XCTUnwrap(NSBitmapImageRep(data: image.tiffRepresentation!)?.representation(using: .png, properties: [:]))
@@ -257,9 +259,15 @@ final class FileToolsTests: XCTestCase {
         call.modelImages = [imageID]
         let message = ChatMessage(role: "assistant", content: "", toolCalls: [call])
         XCTAssertEqual(vm.apiMessages(for: message, provider: .omlx).map { $0["role"] as? String }, ["assistant", "tool", "user"])
-        vm.sessions[0].messages = [ChatMessage(role: "user", content: "Q"), message]
+        call.researchImages = [ResearchImageRef(number: 1, imageID: imageID, caption: "a.png", sourceURL: ResearchImageRef.plotScheme + "x", pageURL: "", domain: "Python")]
+        let newer = ChatMessage(role: "assistant", content: "", toolCalls: [call])
+        vm.sessions[0].messages = [ChatMessage(role: "user", content: "Q"), message, ChatMessage(role: "user", content: "Q2"), newer, ChatMessage(role: "user", content: "Welche Farbe?")]
         vm.releaseModelImages(sessionIdx: 0)
-        XCTAssertEqual(vm.apiMessages(for: vm.sessions[0].messages[1], provider: .omlx).count, 2)
+        XCTAssertEqual(vm.apiMessages(for: vm.sessions[0].messages[1], provider: .omlx).count, 2, "ältere Grafik")
+        XCTAssertEqual(vm.apiMessages(for: vm.sessions[0].messages[3], provider: .omlx).count, 3, "die letzte bleibt")
+        // Geführt gibt es keine Werkzeuge zum Nachsehen: Die Grafik hängt an der Rückfrage.
+        XCTAssertEqual(ChatViewModel.latestPlot(in: vm.sessions[0].messages), imageID)
+        XCTAssertNil(ChatViewModel.latestPlot(in: vm.sessions[0].messages + [ChatMessage(role: "assistant", content: "Rot."), ChatMessage(role: "user", content: "Und sonst?")]))
 
         // Das angehängte Bild darf beim Kürzen nicht als „letzte Frage“ gelten.
         let filler = (0..<30).flatMap { _ in [["role": "user", "content": String(repeating: "a", count: 4_000)], ["role": "assistant", "content": "b"]] }

@@ -45,7 +45,7 @@ nonisolated enum ReadableText {
     }
 
     private static func convert(_ raw: String, rich: Bool) -> String {
-        guard raw.contains(where: { "*`$\\_".contains($0) }) else { return raw }
+        guard raw.contains(where: { "*`$\\_^".contains($0) }) else { return raw }
         var text = raw
         for (open, close) in [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")] {
             var from = text.startIndex
@@ -61,7 +61,26 @@ nonisolated enum ReadableText {
         }
         text = text.replacingOccurrences(of: #"\*\*(.+?)\*\*"#, with: rich ? Mark.bold.0 + "$1" + Mark.bold.1 : "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])"#, with: rich ? Mark.italic.0 + "$1" + Mark.italic.1 : "$1", options: .regularExpression)
+        // In Code bleibt jeder Unterstrich, wie er ist.
+        guard text.contains("`") else { return bareIndices(text, rich: rich) }
         return text.replacingOccurrences(of: #"`([^`\n]+)`"#, with: rich ? Mark.code.0 + "$1" + Mark.code.1 : "$1", options: .regularExpression)
+    }
+
+    /// Formelzeichen ohne Dollarzeichen: „λ_min“, „U_a“, „x^2“. Nur ein einzelner Buchstabe vor dem
+    /// Unterstrich zählt, damit Namen wie „snake_case“ bleiben.
+    private static func bareIndices(_ raw: String, rich: Bool) -> String {
+        var text = raw
+        for (pattern, plain, glyphs, marks) in [(#"(?<![\p{L}\p{N}_])(\p{L})_([A-Za-z0-9]{1,4})(?![\p{L}\p{N}_])"#, subscripts, subscriptGlyphs, Mark.lower),
+                                                (#"([\p{L}\p{N})\]}])\^(-?\d{1,3}|n)(?![\p{L}\p{N}])"#, superscripts, superscriptGlyphs, Mark.upper)] {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                guard let whole = Range(match.range, in: text), let base = Range(match.range(at: 1), in: text), let index = Range(match.range(at: 2), in: text) else { continue }
+                let value = String(text[index]), mapped = value.compactMap { character in plain.firstIndex(of: character).map { glyphs[$0] } }
+                guard rich || mapped.count == value.count else { continue }
+                text.replaceSubrange(whole, with: text[base] + (rich ? marks.0 + value + marks.1 : String(mapped)))
+            }
+        }
+        return text
     }
 
     private static let symbols: [String: String] = [
@@ -82,7 +101,7 @@ nonisolated enum ReadableText {
         if let regex = try? NSRegularExpression(pattern: #"\\([A-Za-z]+)"#) {
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                 guard let whole = Range(match.range, in: text), let name = Range(match.range(at: 1), in: text) else { continue }
-                text.replaceSubrange(whole, with: symbols[String(text[name])] ?? String(text[name]))
+                text.replaceSubrange(whole, with: symbols[String(text[name])] ?? QuizText.symbols[String(text[name])] ?? String(text[name]))
             }
         }
         for (mark, plain, glyphs, marks) in [("_", subscripts, subscriptGlyphs, Mark.lower), ("\\^", superscripts, superscriptGlyphs, Mark.upper)] {

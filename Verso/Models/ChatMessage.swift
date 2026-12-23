@@ -241,7 +241,7 @@ nonisolated struct ToolCallInfo: Identifiable, Codable, Equatable, Sendable {
     /// Dateien, die dieser Aufruf für den Nutzer erzeugt hat (Kopien im `ChatFileStore`).
     var files: [ChatFileRef]? = nil
     /// Bilder, die das Modell nach diesem Aufruf sieht. Nur in der laufenden Runde: Bei der nächsten
-    /// Frage fallen sie weg, damit lange Chats klein bleiben (siehe `releaseModelImages`).
+    /// Frage fallen ältere weg, damit lange Chats klein bleiben (siehe `releaseModelImages`).
     var modelImages: [UUID]? = nil
     /// Zeiten und Zustand der Recherche-Quellen (nur Anzeige im Tool-Schritt).
     var researchStatus: [ResearchSourceStatus]? = nil

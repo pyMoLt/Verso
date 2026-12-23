@@ -21,8 +21,11 @@ struct PanelDragHandle: NSViewRepresentable {
 }
 
 final class PanelDragHandleView: NSView {
-    /// Mausort auf dem Bildschirm (im Test ersetzbar). Der Ort im Fenster taugt nicht: Er wandert mit.
-    var mouse: () -> NSPoint = { NSEvent.mouseLocation }
+    /// Ein Fenster wird gerade gezogen: Dann ändert sonst nichts seine Größe oder Lage.
+    static private(set) var isDragging = false
+    /// Nur im Test gesetzt: Mausort auf dem Bildschirm. Sonst zieht macOS selbst, das ist ohne jedes Zittern.
+    var mouse: (() -> NSPoint)?
+    private var pressed: NSEvent?
     /// Abstand der Maus zur Fensterecke beim Zupacken.
     private var grip: NSPoint?
     private var didMove = false
@@ -32,13 +35,20 @@ final class PanelDragHandleView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { return NotificationCenter.default.post(name: .panelResetPlace, object: window) }
-        guard let window else { return }
-        grip = NSPoint(x: mouse().x - window.frame.minX, y: mouse().y - window.frame.minY)
         didMove = false
+        guard let window, let mouse else { pressed = event; return }
+        grip = NSPoint(x: mouse().x - window.frame.minX, y: mouse().y - window.frame.minY)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let window, let grip else { return }
+        if let window, let pressed {
+            self.pressed = nil
+            Self.isDragging = true
+            window.performDrag(with: pressed)
+            waitForRelease(of: window)
+            return
+        }
+        guard let window, let grip, let mouse else { return }
         window.setFrameOrigin(NSPoint(x: mouse().x - grip.x, y: mouse().y - grip.y))
         didMove = true
     }
@@ -46,6 +56,19 @@ final class PanelDragHandleView: NSView {
     override func mouseUp(with event: NSEvent) {
         if didMove { NotificationCenter.default.post(name: .panelDragged, object: window) }
         grip = nil
+        pressed = nil
+    }
+
+    /// Beim Ziehen durch macOS kommt kein Loslassen an: nachsehen, bis die Taste oben ist.
+    private func waitForRelease(of window: NSWindow) {
+        guard NSEvent.pressedMouseButtons & 1 == 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak window] in
+                if let self, let window { self.waitForRelease(of: window) } else { Self.isDragging = false }
+            }
+            return
+        }
+        Self.isDragging = false
+        NotificationCenter.default.post(name: .panelDragged, object: window)
     }
 }
 

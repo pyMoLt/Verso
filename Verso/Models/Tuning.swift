@@ -23,6 +23,8 @@ nonisolated struct Tuning: Codable, Equatable, Sendable {
     var freshChatMinutes = 30
     var overviewTiles: [OverviewItem] = OverviewItem.defaultTiles
     var overviewRecentChats = 3
+    /// Das Overlay hat seine Kachel schon einmal bekommen.
+    var hasOverlayTile = true
     var panelPlace: PanelPlace = .remembered
 
     static let ranges: [String: ClosedRange<Int>] = [
@@ -58,6 +60,12 @@ nonisolated struct Tuning: Codable, Equatable, Sendable {
         panelPlace = (try? c.decodeIfPresent(PanelPlace.self, forKey: .panelPlace)) ?? .remembered
         let tiles = ((try? c.decodeIfPresent([String].self, forKey: .overviewTiles)) ?? []).compactMap(OverviewItem.init(rawValue:))
         overviewTiles = tiles.count == 3 && Set(tiles).count == 3 ? tiles : OverviewItem.defaultTiles
+        // Einmalig: Das Overlay kommt an die Stelle von „Vorlesen“, in der Standardbelegung zwischen Screenshot und Mini-Chat.
+        hasOverlayTile = true
+        if (try? c.decodeIfPresent(Bool.self, forKey: .hasOverlayTile)) ?? false == false, !overviewTiles.contains(.overlay) {
+            if let index = overviewTiles.firstIndex(of: .readAnswer) { overviewTiles[index] = .overlay }
+            else if overviewTiles == [.screenshot, .mini, .newChat] { overviewTiles = OverviewItem.defaultTiles }
+        }
     }
 
     /// Gilt überall, auch außerhalb des Hauptthreads (Werkzeuge, Recherche).
@@ -82,13 +90,14 @@ nonisolated enum PanelPlace: String, Codable, CaseIterable, Identifiable, Sendab
 
 /// Was die Übersicht anbietet. Drei davon stehen als große Kacheln, der Rest als Zeilen darunter.
 nonisolated enum OverviewItem: String, Codable, CaseIterable, Identifiable, Sendable {
-    case screenshot, mini, newChat, clipboard, selection, learn, readAnswer
+    case screenshot, overlay, mini, newChat, clipboard, selection, learn, readAnswer
     var id: String { rawValue }
-    static let defaultTiles: [OverviewItem] = [.screenshot, .mini, .newChat]
+    static let defaultTiles: [OverviewItem] = [.screenshot, .overlay, .mini]
 
     var title: String {
         switch self {
         case .screenshot: L("Screenshot")
+        case .overlay: L("Overlay")
         case .mini: L("Mini-Chat")
         case .newChat: L("Neuer Chat")
         case .clipboard: L("Zwischenablage erklären")
@@ -111,6 +120,7 @@ nonisolated enum OverviewItem: String, Codable, CaseIterable, Identifiable, Send
     var symbol: String {
         switch self {
         case .screenshot: "camera.viewfinder"
+        case .overlay: "viewfinder"
         case .mini: "macwindow.on.rectangle"
         case .newChat: "square.and.pencil"
         case .clipboard: "doc.on.clipboard"
@@ -123,6 +133,7 @@ nonisolated enum OverviewItem: String, Codable, CaseIterable, Identifiable, Send
     var hotkey: HotkeyAction? {
         switch self {
         case .screenshot: .screenshot
+        case .overlay: .overlay
         case .mini: .miniWindow
         case .newChat: .newChat
         case .clipboard: .explainClipboard

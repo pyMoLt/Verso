@@ -94,8 +94,8 @@ struct QuizCardView: View {
                     .uiFont(.callout, weight: .semibold).monospaced()
                     .foregroundStyle(.secondary)
                 // In Antwort-Knöpfen kein Web-Renderer (würde die Klicks schlucken): Inline-Markdown
-                // nativ, einfache TeX-Ausdrücke als Unicode (siehe QuizText).
-                Text(QuizText.inline(card.options[index]))
+                // nativ, einfache TeX-Ausdrücke mit echten Tief- und Hochstellungen.
+                Text(ReadableText.rich(card.options[index], size: 13))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -112,7 +112,7 @@ struct QuizCardView: View {
         }
         .buttonStyle(.plain)
         .disabled(card.isAnswered)
-        .accessibilityLabel(L("Antwort \(letter): \(String(QuizText.inline(card.options[index]).characters))"))
+        .accessibilityLabel(L("Antwort \(letter): \(ReadableText.clean(card.options[index]))"))
     }
 
     @ViewBuilder
@@ -144,7 +144,7 @@ struct QuizCardView: View {
 
 /// Inline-Darstellung für Antwortoptionen: Markdown (fett, kursiv, Code) nativ und einfache
 /// TeX-Formeln als Unicode, z. B. `$\alpha \cdot x^{2}$` → „α · x²“, `\frac{a}{b}` → „a/b“.
-enum QuizText {
+nonisolated enum QuizText {
     static func inline(_ raw: String) -> AttributedString {
         let text = tex(raw)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -221,6 +221,8 @@ enum QuizText {
             s = s.replacingOccurrences(of: #"\\"# + NSRegularExpression.escapedPattern(for: name) + #"(?![A-Za-z])"#,
                                        with: symbols[name]!, options: .regularExpression)
         }
+        // Funktionsnamen wie \max, \ln, \sin stehen für sich.
+        s = s.replacingOccurrences(of: #"\\([A-Za-z]+)"#, with: "$1", options: .regularExpression)
         // Hoch- und Tiefstellungen
         s = scripts(in: s, marker: "^", map: superscripts, fallback: "^")
         s = scripts(in: s, marker: "_", map: subscripts, fallback: "_")

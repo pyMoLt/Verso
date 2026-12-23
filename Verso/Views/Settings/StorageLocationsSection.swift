@@ -43,7 +43,7 @@ struct StorageLocationsSection: View {
                                 help: location.url.path) {
                         HStack(spacing: DS.Space.s) {
                             Text(sizes[location.id].map(Self.format) ?? "…")
-                                .uiFont(.caption, design: .monospaced)
+                                .uiFont(.caption, design: .monospaced).fixedSize()
                                 .foregroundStyle(.secondary)
                                 .frame(minWidth: 62, alignment: .trailing)
                             Button(L("Öffnen")) { open(location.url) }

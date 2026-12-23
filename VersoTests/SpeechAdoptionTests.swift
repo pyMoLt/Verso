@@ -110,6 +110,9 @@ final class SpeechAdoptionTests: XCTestCase {
         XCTAssertEqual(ReadableText.clean("$V_{max}$ bei \\(\\lambda \\approx 5\\)"), "Vₘₐₓ bei λ ≈ 5")
         XCTAssertEqual(ReadableText.clean("kostet 5 $ und 7 $"), "kostet 5 $ und 7 $")
         XCTAssertEqual(ReadableText.clean("snake_case und 2*3*4"), "snake_case und 2*3*4")
+        XCTAssertEqual(ReadableText.clean("λ_min = hc/(e·U_a), d_min, x^2 und {0,1}^n"), "λₘᵢₙ = hc/(e·Uₐ), dₘᵢₙ, x² und {0,1}ⁿ")
+        XCTAssertEqual(ReadableText.clean("`d_min` und max_len"), "d_min und max_len")
+        XCTAssertEqual(String(ReadableText.rich("Es gilt U_cat hier", size: 15).characters), "Es gilt Ucat hier")
     }
 
     /// Echte Modelle von diesem Mac, lautlos: sprechen → Datei → jeder Erkenner. Nur mit VERSO_SPEECH_LIVE.

@@ -104,6 +104,8 @@ extension ChatViewModel {
         settings.transcriptionModel = transcriptionModel
         settings.menuBarClick = menuBarClick
         settings.tuning = tuning
+        settings.overlay = overlaySettings
+        settings.overlayEnabled = overlayEnabled
         settings.transcriptionLanguage = transcriptionLanguage
         return settings
     }
@@ -194,6 +196,8 @@ extension ChatViewModel {
         transcriptionModel = s.transcriptionModel
         menuBarClick = s.menuBarClick
         tuning = s.tuning
+        overlaySettings = s.overlay
+        overlayEnabled = s.overlayEnabled
         transcriptionLanguage = s.transcriptionLanguage
         disableThinkingForBackgroundJobs = s.disableThinkingForBackgroundJobs
         autoCompactSuggestionsEnabled = s.autoCompactSuggestionsEnabled
@@ -512,6 +516,7 @@ extension ChatViewModel {
         pythonMaxScriptVersions = d.pythonMaxScriptVersions
         workspaceResetOnArchive = d.workspaceResetOnArchive
         defaultAnswerMode = d.defaultAnswerMode
+        overlaySettings = d.overlay
         modesWithoutThinking = d.modesWithoutThinking
         workspaceUnusedDays = d.workspaceUnusedDays
         pythonPlotDpi = d.pythonPlotDpi

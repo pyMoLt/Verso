@@ -69,6 +69,15 @@ nonisolated enum TaskIntent: Equatable, Sendable {
         return .none
     }
 
+    /// „Erstelle einen Lernplan als Datei lernplan.csv“: neue Textdatei, deren Inhalt das Modell selbst schreibt.
+    /// Rechnen, Python und Änderungen an Vorhandenem laufen weiter über ein Skript.
+    static func newTextFile(in raw: String) -> String? {
+        guard let hit = raw.range(of: #"\b[\p{L}\p{N}_-]+\.(md|txt|csv|tsv)\b"#, options: [.regularExpression, .caseInsensitive]),
+              raw.range(of: #"\b(python|skript|script|programm|berechn\w*|rechne|hoch|werte|messwerte|daraus|ergänz\w*|änder\w*|füg\w*|lies|öffne|append|add|change|compute|calculate|read)\b"#,
+                        options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        return String(raw[hit])
+    }
+
     /// Nennt die Bitte überhaupt einen Inhalt? „Kannst du mir dazu eine Grafik machen?“ tut es nicht.
     static func lacksTopic(_ raw: String) -> Bool {
         let filler: Set<String> = ["kannst", "könntest", "kann", "du", "ihr", "sie", "mir", "mich", "uns", "ich", "bitte", "mal", "doch", "noch", "dazu", "davon", "darüber", "hierzu",
@@ -156,6 +165,8 @@ nonisolated struct RunnableCode: Equatable, Sendable {
             } else if ["python", "py", "python3", ""].contains(language), lower.contains("plt.") || lower.contains("savefig") || lower.contains("matplotlib"),
                       lower.contains("import") || lower.contains("plt.") {
                 candidates.append((match.range, "grafik.py", code))
+            } else if intent == .compute, ["python", "py", "python3"].contains(language), lower.contains("print(") || writesFile(lower) {
+                candidates.append((match.range, "programm.py", code))
             }
         }
         // Bei mehreren Blöcken zählt der letzte vollständige der passenden Art.
@@ -163,6 +174,10 @@ nonisolated struct RunnableCode: Equatable, Sendable {
         guard let hit = candidates.last(where: { preferred == nil || $0.path == preferred }) ?? candidates.last else { return nil }
         let answer = ns.replacingCharacters(in: hit.range, with: "\n\(marker)\n")
         return RunnableCode(path: hit.path, code: hit.code, answer: answer)
+    }
+
+    private static func writesFile(_ code: String) -> Bool {
+        code.range(of: #"\.to_(csv|excel|json|parquet)\(|open\([^)]*,\s*['"][wax]|\.write_text\(|\.save\("#, options: .regularExpression) != nil
     }
 
     /// Inhalt des längsten Codeblocks; ohne Zaun der ganze Text, falls er wie Code aussieht.

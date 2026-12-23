@@ -369,7 +369,7 @@ struct ExamView: View {
                     .buttonStyle(SoftActionButtonStyle(tint: tint))
                 }
             }
-            HStack(spacing: DS.Space.s) {
+            FlowRow {
                 let weak = exam.weakQuestions.count
                 if weak > 0 {
                     Button {

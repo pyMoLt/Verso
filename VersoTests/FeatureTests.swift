@@ -421,13 +421,14 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(odd.overviewTiles, OverviewItem.defaultTiles)
         XCTAssertEqual(odd.panelPlace, .remembered)
         // Jeder Regler hat Grenzen, und der Standard liegt darin.
-        let numbers = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Tuning())) as? [String: Any]).compactMapValues { $0 as? Int }
+        let numbers = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Tuning())) as? [String: Any])
+            .filter { !($0.value is Bool) || Tuning.ranges[$0.key] != nil }.compactMapValues { $0 as? Int }
         for (key, value) in numbers { XCTAssertEqual(Tuning.ranges[key]?.contains(value), true, key) }
     }
 
     func testOverviewTilesSwapInsteadOfDoubling() {
         let vm = ChatViewModel()
-        vm.tuning.overviewTiles = OverviewItem.defaultTiles
+        vm.tuning.overviewTiles = [.screenshot, .mini, .newChat]
         vm.setOverviewTile(.learn, at: 1)
         XCTAssertEqual(vm.tuning.overviewTiles, [.screenshot, .learn, .newChat])
         vm.setOverviewTile(.newChat, at: 0)

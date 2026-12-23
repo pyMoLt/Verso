@@ -15,14 +15,13 @@ struct MiniChatView: View {
     @ObservedObject var input: MiniChatInput
     @ObservedObject private var reader = ReadAloudController.shared
     var actions = Actions()
-    @State private var scrolledUp = false
 
     private var messages: [ChatMessage] { (viewModel.activeSession?.messages ?? []).filter { $0.role != "tool" } }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if messages.isEmpty { quickActions } else { conversation }
+            if messages.isEmpty { quickActions } else { CompactConversation(viewModel: viewModel, input: input) }
             if reader.isActive, reader.sessionId == viewModel.activeSessionId { readerRow }
             InputArea(viewModel: viewModel, inputText: $input.text, lastCapturedImage: $input.image,
                       send: { submit(queue: false) }, enqueue: { submit(queue: true) }, capture: actions.capture,
@@ -131,9 +130,45 @@ struct MiniChatView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: Verlauf
+    private var readerRow: some View {
+        HStack(spacing: DS.Space.m) {
+            Image(systemName: "speaker.wave.2.fill").foregroundStyle(DS.Ink.accent)
+            Text(L("Liest vor")).uiFont(size: 12, weight: .medium, design: .rounded)
+            Spacer()
+            button(reader.state == .playing ? "pause.fill" : "play.fill", reader.state == .playing ? L("Pause") : L("Weiter")) { reader.togglePause() }
+            button("stop.fill", L("Vorlesen beenden")) { reader.stop() }
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(DS.Surface.pill))
+        .padding(.horizontal, DS.Space.l)
+    }
 
-    private var conversation: some View {
+    private func submit(queue: Bool) {
+        guard !input.text.isEmpty || input.image != nil else { return }
+        let text = input.text.isEmpty ? L("Was ist auf diesem Screenshot zu sehen? Erkläre es mir.") : input.text
+        let image = input.image
+        input.text = ""
+        input.image = nil
+        Task {
+            let base64 = await Task.detached(priority: .userInitiated) { image.flatMap { ScreenshotManager.shared.imageToBase64($0) } }.value
+            if queue { viewModel.enqueueMessage(text: text, imageBase64: base64) } else { viewModel.sendMessage(text: text, imageBase64: base64) }
+        }
+    }
+}
+
+/// Verlauf des geöffneten Chats in klein (Mini-Fenster und Overlay).
+struct CompactConversation: View {
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var input: MiniChatInput
+    @ObservedObject private var reader = ReadAloudController.shared
+    @State private var scrolledUp = false
+
+    private var messages: [ChatMessage] { (viewModel.activeSession?.messages ?? []).filter { $0.role != "tool" } }
+
+    private var isReading: Bool { reader.isActive && reader.sessionId == viewModel.activeSessionId }
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -155,14 +190,16 @@ struct MiniChatView: View {
                 .padding(.horizontal, 6)
                 .background(ScrollBottomDetector(onScrolled: { scrolledUp = true }, onScrollEnded: { if $0 { scrolledUp = false } }))
             }
+            .id(viewModel.activeSessionId)   // eigene Scrollfläche je Chat, siehe ChatView
             // Die Antworten melden ihre Höhe erst nach dem Zeichnen: am Ende verankert bleiben statt einmal springen.
-            .defaultScrollAnchor(.bottom)
+            // Beim Vorlesen läuft der Verlauf zum Satz mit; der feste Anker zöge ihn bei jeder Untertitelzeile zurück.
+            .defaultScrollAnchor(isReading ? nil : .bottom)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                if !scrolledUp { proxy.scrollTo("mini-end", anchor: .bottom) }
+                if !scrolledUp, !isReading { proxy.scrollTo("mini-end", anchor: .bottom) }
             }
             .onAppear { settle(proxy) }
             .onChange(of: viewModel.activeSessionId) { _, _ in scrolledUp = false; settle(proxy) }
-            .onChange(of: viewModel.activeSession?.messages.last?.content) { _, _ in if !scrolledUp { proxy.scrollTo("mini-end", anchor: .bottom) } }
+            .onChange(of: viewModel.activeSession?.messages.last?.content) { _, _ in if !scrolledUp, !isReading { proxy.scrollTo("mini-end", anchor: .bottom) } }
             .onChange(of: messages.count) { _, _ in scrolledUp = false; proxy.scrollTo("mini-end", anchor: .bottom) }
         }
     }
@@ -181,32 +218,5 @@ struct MiniChatView: View {
                    onEditFromUserMessage: { if let text = viewModel.branchFromUserMessageForEditing(id: $0.id) { input.text = text } },
                    onRetryFailed: { viewModel.retryFailedExchange(assistantMessageId: $0.id) },
                    onRollbackFailed: { if let text = viewModel.rollbackFailedExchange(assistantMessageId: $0.id) { input.text = text } })
-    }
-
-    private var readerRow: some View {
-        HStack(spacing: DS.Space.m) {
-            Image(systemName: "speaker.wave.2.fill").foregroundStyle(DS.Ink.accent)
-            Text(L("Liest vor")).uiFont(size: 12, weight: .medium, design: .rounded)
-            Spacer()
-            button(reader.state == .playing ? "pause.fill" : "play.fill", reader.state == .playing ? L("Pause") : L("Weiter")) { reader.togglePause() }
-            button("stop.fill", L("Vorlesen beenden")) { reader.stop() }
-        }
-        .padding(.horizontal, DS.Space.m)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(DS.Surface.pill))
-        .padding(.horizontal, DS.Space.l)
-    }
-
-    private func submit(queue: Bool) {
-        guard !input.text.isEmpty || input.image != nil else { return }
-        let text = input.text.isEmpty ? L("Was ist auf diesem Screenshot zu sehen? Erkläre es mir.") : input.text
-        let image = input.image
-        input.text = ""
-        input.image = nil
-        scrolledUp = false
-        Task {
-            let base64 = await Task.detached(priority: .userInitiated) { image.flatMap { ScreenshotManager.shared.imageToBase64($0) } }.value
-            if queue { viewModel.enqueueMessage(text: text, imageBase64: base64) } else { viewModel.sendMessage(text: text, imageBase64: base64) }
-        }
     }
 }

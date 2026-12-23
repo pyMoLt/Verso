@@ -89,26 +89,42 @@ struct ReviewSessionView: View {
         .frame(maxWidth: 640)
     }
 
+    /// In schmalen Fenstern zwei Zeilen statt zerrissener Wörter.
     private func actions(_ card: Flashcard) -> some View {
-        HStack(spacing: DS.Space.m) {
-            Button { viewModel.explainCardAgain(card) } label: { Label(L("Nochmal erklären"), systemImage: "bubble.left.and.text.bubble.right") }
-                .keyboardShortcut("e", modifiers: [])
-            Button { viewModel.startExplainBack(term: card.kind == .cloze ? Cloze.answer(card.front) : card.front, topicId: card.topicId) } label: { Label(L("Erklär's mir zurück"), systemImage: "graduationcap") }
-                .help(L("Du erklärst, Verso sagt dir, was fehlt. Die Lernrunde wartet solange."))
-            Button { viewModel.openSource(of: card) } label: { Label(L("Quelle öffnen"), systemImage: "text.bubble") }
-                .disabled(!viewModel.sourceExists(card))
-                .help(viewModel.sourceExists(card) ? L("Chat öffnen, aus dem die Karte stammt") : L("Der Quell-Chat wurde gelöscht"))
-            Button { viewModel.overlay = .cardEditor(cardId: card.id, topicId: card.topicId) } label: { Label(L("Bearbeiten"), systemImage: "pencil") }
-            Button {
-                viewModel.setSuspended([card.id], true)
-                if viewModel.reviewSession?.practice == true { viewModel.answerPracticeCard(known: true) }
-                else { viewModel.reviewSession?.queue.removeFirst(); viewModel.reviewSession?.isRevealed = false }
-            } label: { Label(L("Pausieren"), systemImage: "pause.circle") }
-                .help(L("Karte aus der Wiederholung nehmen (im Kartenbrowser wieder aufnehmbar)"))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DS.Space.m) { explainActions(card); cardActions(card) }
+            VStack(spacing: DS.Space.s) {
+                HStack(spacing: DS.Space.m) { explainActions(card) }
+                HStack(spacing: DS.Space.m) { cardActions(card) }
+            }
         }
         .buttonStyle(.plain)
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
         .uiFont(size: 12, design: .rounded)
         .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func explainActions(_ card: Flashcard) -> some View {
+        Button { viewModel.explainCardAgain(card) } label: { Label(L("Nochmal erklären"), systemImage: "bubble.left.and.text.bubble.right") }
+            .keyboardShortcut("e", modifiers: [])
+        Button { viewModel.startExplainBack(term: card.kind == .cloze ? Cloze.answer(card.front) : card.front, topicId: card.topicId) } label: { Label(L("Erklär's mir zurück"), systemImage: "graduationcap") }
+            .help(L("Du erklärst, Verso sagt dir, was fehlt. Die Lernrunde wartet solange."))
+    }
+
+    @ViewBuilder
+    private func cardActions(_ card: Flashcard) -> some View {
+        Button { viewModel.openSource(of: card) } label: { Label(L("Quelle öffnen"), systemImage: "text.bubble") }
+            .disabled(!viewModel.sourceExists(card))
+            .help(viewModel.sourceExists(card) ? L("Chat öffnen, aus dem die Karte stammt") : L("Der Quell-Chat wurde gelöscht"))
+        Button { viewModel.overlay = .cardEditor(cardId: card.id, topicId: card.topicId) } label: { Label(L("Bearbeiten"), systemImage: "pencil") }
+        Button {
+            viewModel.setSuspended([card.id], true)
+            if viewModel.reviewSession?.practice == true { viewModel.answerPracticeCard(known: true) }
+            else { viewModel.reviewSession?.queue.removeFirst(); viewModel.reviewSession?.isRevealed = false }
+        } label: { Label(L("Pausieren"), systemImage: "pause.circle") }
+            .help(L("Karte aus der Wiederholung nehmen (im Kartenbrowser wieder aufnehmbar)"))
     }
 
     private func finished(_ session: ReviewSession) -> some View {

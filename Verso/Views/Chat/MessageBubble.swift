@@ -160,7 +160,8 @@ struct MessageBubble: View, Equatable {
                 }
                 if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(message.displayText ?? message.content)
-                        .uiFont(size: 13.5 * fontScale, design: .rounded)
+                        // `fontScale` enthält die Schriftgröße der App schon; `uiFont` würde sie ein zweites Mal anwenden.
+                        .font(.system(size: 13.5 * fontScale, design: .rounded))
                         .foregroundStyle(.primary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)

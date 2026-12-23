@@ -9,22 +9,8 @@ struct AdvancedTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
+            PermissionsSection(viewModel: viewModel)
             directory
-            settingsSection(icon: "lock.shield.fill", title: L("Berechtigungen"), tint: DS.Accent.emerald) {
-                SettingsRow(
-                    title: L("Berechtigungs-Assistent"),
-                    subtitle: L("Prüft Bedienungshilfen („Auswahl erklären“) und Bildschirmaufnahme (Screenshots) mit Live-Status."),
-                    icon: "checkmark.shield.fill",
-                    tint: DS.Accent.emerald
-                ) {
-                    Button(L("Assistent öffnen")) {
-                        NotificationCenter.default.post(name: .showPermissionOnboarding, object: nil)
-                    }
-                    .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald, prominent: true))
-                    .settingHelp(L("Zeigt das Berechtigungs-Fenster erneut – nützlich nach Updates oder wenn ein Hotkey still nichts tut."))
-                }
-            }
-
             settingsSection(icon: "wifi", title: L("Verbindungswächter"), tint: DS.Accent.cyan, trailing: {
                 if viewModel.connectionWatchEnabled {
                     Button(L("Jetzt prüfen")) { Task { await ConnectionWatch.shared.checkNow() } }
@@ -331,8 +317,9 @@ struct AdvancedTabView: View {
             VStack(alignment: .leading, spacing: 0) {
                 link(.model, L("Temperature, Top P, Top K, Max Tokens, Seed, Kontextfenster"))
                 link(.models, L("Denken, Denkstärke und Sampling je Modell"))
-                link(.search, L("Suchtiefe, Treffer, Reranker, Domainlisten, Seiten-Cache"))
-                link(.tools, L("Tool-Runden, Python-Laufzeit, Ausgabelänge, Internet, HTML-Bibliotheken"))
+                link(.search, L("Such-Server, Quellen, Webseiten lesen, Reranker, Domainlisten"))
+                link(.tools, L("Rechner, Quiz, Dateien, Python, Werkzeug-Runden"))
+                link(.overlay, L("Rahmen, Antworten, Autoscroll"))
                 link(.learning, L("Karten pro Tag, Behaltensrate, Quiz, Lernstil, eigene Prompts"))
                 link(.readAloud, L("Stimmen, Formeln, Tempo, Entladen"))
                 link(.transcription, L("Spracherkenner, Sprache, Entladen"))

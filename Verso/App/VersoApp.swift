@@ -22,6 +22,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var window: NSWindow?
     var viewModel: ChatViewModel?
     var menuBar: MenuBarController?
+    var overlay: OverlayController?
+    var overlayWindows: OverlayWindows?
+    private var services: SystemServices?
     var localKeyboardShortcutMonitor: Any?
     var cancellables = Set<AnyCancellable>()
     /// Fenster des Berechtigungs-Assistenten (erster Start + erneut über Einstellungen).
@@ -78,7 +81,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             toggleMainWindow: { [weak self] in self?.handleToggleWindow() },
             screenshotToMainWindow: { [weak self] in self?.handleScreenshot() },
             explainSelection: { [weak self] in self?.handleExplainSelection() },
-            hideMainWindow: { [weak self] in self?.window?.orderOut(nil) }))
+            hideMainWindow: { [weak self] in self?.window?.orderOut(nil) },
+            openOverlay: { [weak self] in self?.handleOverlay() },
+            hideOverlay: { [weak self] in self?.overlayWindows?.setHidden($0) }))
+        setupOverlay(vm)
         // Live an-/abschalten, sobald die Einstellung sich ändert – kein Neustart mehr nötig.
         // $showMenuBarIcon liefert beim Abonnieren sofort den aktuellen Wert, das übernimmt daher
         // gleich auch das initiale Einrichten (kein separater "if vm.showMenuBarIcon { ... }" nötig).
@@ -328,7 +334,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         panel.title = L("Berechtigungen einrichten")
         panel.isReleasedWhenClosed = false
-        panel.level = .floating
+        // Nicht schweben: Die Systemeinstellungen, die der Assistent öffnet, müssen davor liegen können.
+        // Nur wenn das Hauptfenster selbst immer vorn steht, muss er auf dieselbe Ebene.
+        panel.level = window?.level ?? .normal
         // Nie beliebigen Panel-/Sheet-Hintergrund als Drag-Fläche verwenden. Unter macOS 26
         // kann ein Klick in ein SwiftUI-Sheet sonst eine nicht terminierende AppKit-Tracking-
         // Session starten (Hauptthread im Eventloop idle, aber keine Eingaben mehr erreichbar).
@@ -638,7 +646,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mgr.unregisterAll()
 
         for action in HotkeyAction.allCases {
-            guard let hotkey = vm.hotkeys[action] else { continue }
+            guard let hotkey = vm.hotkeys[action], vm.overlayEnabled || !action.needsOverlay else { continue }
             mgr.register(action: action, hotkey: hotkey)
         }
 
@@ -654,6 +662,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mgr.handlers[.explainClipboard] = { [weak self] in self?.menuBar?.askAboutClipboard() }
         mgr.handlers[.readAnswer] = { [weak self] in self?.toggleReadAloudFromMenu() }
         mgr.handlers[.explainSelection] = { [weak self] in self?.handleExplainSelection() }
+        mgr.handlers[.overlay] = { [weak self] in self?.handleOverlay() }
+        mgr.handlers[.overlayMode] = { [weak self] in Task { await self?.overlay?.toggleMode() } }
+        mgr.handlers[.overlayPlay] = { [weak self] in Task { await self?.overlay?.toggleReading() } }
+        mgr.handlers[.readSelection] = { [weak self] in self?.handleReadSelection() }
+        mgr.handlers[.talk] = { [weak self] in self?.overlay?.startTalking() }
+        mgr.releaseHandlers[.talk] = { [weak self] in self?.overlay?.stopTalking() }
     }
 
     @objc func hotkeySettingsChanged() {
@@ -714,9 +728,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func handleScreenshot() {
         menuBar?.hideOverview()
         menuBar?.hideMini()
+        overlayWindows?.setHidden(true)
         window?.orderOut(nil)
         // Nutzt den zentralen ScreenshotManager.
         ScreenshotManager.shared.captureScreenshot { [weak self] image in
+            self?.overlayWindows?.setHidden(false)
             self?.showWindow()
             if let image {
                 NotificationCenter.default.post(name: .externalScreenshotCaptured, object: image)
@@ -733,15 +749,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Berechtigung – fehlt sie, öffnet der Handler direkt die passende Systemeinstellung.
     func handleExplainSelection() {
         // Ohne Berechtigung direkt und mit Anleitung scheitern statt still nichts zu tun.
-        guard AXIsProcessTrusted() else {
-            viewModel?.addSystemMessage(text: L("Für „Auswahl erklären“ benötigt Verso die Berechtigung „Bedienungshilfen“ (Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen). Bitte dort aktivieren und danach erneut versuchen."))
-            showWindow()
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-            return
-        }
+        guard requireAccessibility(for: L("Auswahl erklären")) else { return }
         readSystemSelection { [weak self] text in
-            self?.showWindow()
             let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let target = self?.viewModel?.overlayEnabled == true ? self?.viewModel?.overlaySettings.explainTarget : .main
+            if !trimmed.isEmpty, target == .overlay, let overlay = self?.overlay {
+                Task { await overlay.open(text: trimmed, reading: false); await overlay.ask("") }
+                return
+            }
+            if !trimmed.isEmpty, target == .mini { self?.menuBar?.explain(trimmed); return }
+            self?.showWindow()
             guard !trimmed.isEmpty else {
                 // Rückmeldung, wenn die Ziel-App keine Auswahl geliefert hat.
                 self?.viewModel?.addSystemMessage(text: L("Keine Textauswahl erkannt. Markiere zuerst Text in der Ziel-App und drücke dann den Hotkey erneut."))
@@ -751,50 +768,90 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Simuliert ⌘C in der aktiven App, liest die Auswahl und stellt die vorherige Zwischenablage
-    /// wieder her. Wartet auf den geänderten changeCount der Zwischenablage, höchstens 1 s.
+    /// Ohne „Bedienungshilfen“ lässt sich die Auswahl anderer Apps nicht lesen: sagen und die Einstellung öffnen.
+    private func requireAccessibility(for name: String) -> Bool {
+        if AXIsProcessTrusted() { return true }
+        viewModel?.addSystemMessage(text: L("Für „\(name)“ benötigt Verso die Berechtigung „Bedienungshilfen“ (Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen). Bitte dort aktivieren und danach erneut versuchen."))
+        showWindow()
+        AppPermissions.accessibility.request()
+        return false
+    }
+
     private func readSystemSelection(completion: @escaping (String?) -> Void) {
-        let pasteboard = NSPasteboard.general
-        let baselineChangeCount = pasteboard.changeCount
-        // Bestehende Zwischenablage sichern (alle Typen, inkl. Nicht-String-Formate).
-        var backup: [(type: NSPasteboard.PasteboardType, data: Data)] = []
-        for type in pasteboard.types ?? [] {
-            if let data = pasteboard.data(forType: type) {
-                backup.append((type, data))
-            }
-        }
-        pasteboard.clearContents()
+        Task { completion(await SelectionReader.read()) }
+    }
 
-        // Cmd+C an die aktive App senden (Taste C = virtualKey 8).
-        let source = CGEventSource(stateID: .combinedSessionState)
-        let cDown = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: true)
-        cDown?.flags = .maskCommand
-        let cUp = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: false)
-        cUp?.flags = .maskCommand
-        cDown?.post(tap: .cghidEventTap)
-        cUp?.post(tap: .cghidEventTap)
+    // MARK: - Overlay
 
-        // Auf die neue Zwischenablage-Inhalte warten: pollt die changeCount der Zwischenablage,
-        // bis die Ziel-App den Copy ausführt (oder nach 1 s aufgegeben wird).
-        DispatchQueue.main.async {
-            func poll(_ attempt: Int) {
-                if pasteboard.changeCount != baselineChangeCount || attempt >= 20 {
-                    let selection = pasteboard.string(forType: .string)
-                    // Zwischenablage wiederherstellen.
-                    pasteboard.clearContents()
-                    if !backup.isEmpty {
-                        pasteboard.writeObjects(backup.map { entry -> NSPasteboardItem in
-                            let item = NSPasteboardItem()
-                            item.setData(entry.data, forType: entry.type)
-                            return item
-                        })
-                    }
-                    completion(selection)
-                } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll(attempt + 1) }
+    private func setupOverlay(_ vm: ChatViewModel) {
+        let overlay = OverlayController(viewModel: vm)
+        self.overlay = overlay
+        overlayWindows = OverlayWindows(controller: overlay, actions: .init(
+            openMain: { [weak self] in self?.showWindow() },
+            capture: { [weak self, weak overlay] in
+                self?.overlayWindows?.setHidden(true)
+                ScreenshotManager.shared.captureScreenshot { image in
+                    self?.overlayWindows?.setHidden(false)
+                    if let image { overlay?.input.image = image; self?.overlayWindows?.focusInput() }
                 }
-            }
-            poll(0)
+            },
+            perform: { [weak self] action in self?.performInOverlay(action) }))
+        // Kurzbefehle hängen am Schalter.
+        vm.$overlayEnabled.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self, weak vm] _ in
+            if let vm { self?.applyHotkeys(from: vm) }
+        }.store(in: &cancellables)
+        vm.$flashcardNotice.sink { [weak overlay] notice in
+            if let notice, overlay?.isOpen == true { overlay?.status = .message(notice.text) }
+        }.store(in: &cancellables)
+        guard !AppStorageLocation.isRunningUnitTests else { return }
+        services = SystemServices(read: { [weak self] in self?.openOverlay(text: $0, reading: true) }, ask: { [weak self] in self?.openOverlay(text: $0, reading: false) })
+        if vm.overlayEnabled { OverlayWarmup.runIfNeeded() }
+    }
+
+    /// Öffnen → Cursor ins Feld → schließen.
+    func handleOverlay() {
+        guard let overlay, viewModel?.overlayEnabled == true else { return }
+        menuBar?.hideOverview()
+        if !overlay.isOpen || !overlay.hasFrame || overlay.isAway { Task { await overlay.open() } }
+        else if overlayWindows?.isKey == true { overlay.close() }
+        else { overlayWindows?.focusInput() }
+    }
+
+    private func openOverlay(text: String, reading: Bool) {
+        guard let overlay else { return }
+        Task {
+            await overlay.open(text: text, reading: reading && overlay.canRead)
+            if !reading { overlayWindows?.focusInput() }
+        }
+    }
+
+    private func handleReadSelection() {
+        guard requireAccessibility(for: L("Auswahl vorlesen")) else { return }
+        readSystemSelection { [weak self] text in
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return NSSound.beep() }
+            self?.openOverlay(text: text, reading: true)
+        }
+    }
+
+    private func performInOverlay(_ action: SelectionAction) {
+        guard let overlay else { return }
+        let text = overlay.selectedText
+        switch action {
+        case .explain: Task { await overlay.ask("") }
+        case .ask, .quote:
+            overlay.quote = text
+            overlayWindows?.focusInput()
+        case .read:
+            guard let sentence = overlay.selectedSentence else { return }
+            overlay.leaveMarking()
+            overlay.read(from: sentence)
+        case .card:
+            if let text { viewModel?.rememberAsFlashcards(text: text, from: overlay.source?.name ?? "") }
+            overlay.status = .message(L("Erstelle Karteikarten …"))
+        case .copy:
+            guard let text else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         }
     }
 

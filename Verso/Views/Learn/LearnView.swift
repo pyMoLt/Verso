@@ -218,7 +218,7 @@ struct LearnTodayView: View {
             TopicDot(color: topic?.color.color ?? NoTopicStyle.color, hollow: topic == nil, symbol: topic?.symbol, fixedWidth: true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(topic?.name ?? L("Ohne Thema")).uiFont(size: 13, weight: .medium, design: .rounded)
-                HStack(spacing: 6) {
+                FlowRow(spacing: 6, lineSpacing: 1) {
                     Text(queue.isEmpty ? L("nichts fällig · \(total) Karten") : L("\(queue.count - newCount) fällig · \(newCount) neu"))
                     if heldBack > 0 {
                         Text(L("Limit erreicht, \(heldBack) warten"))

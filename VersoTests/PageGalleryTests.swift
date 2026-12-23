@@ -57,7 +57,14 @@ final class PageGalleryTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 3_500_000_000)
                 scrollToTop(window)
             }
-            try await Task.sleep(nanoseconds: page.name.hasPrefix("format") ? 5_000_000_000 : 1_300_000_000)
+            try await Task.sleep(nanoseconds: page.name.hasPrefix("format") ? 5_000_000_000 : page.name.hasPrefix("chat") ? 4_000_000_000 : 1_300_000_000)
+            if page.name.hasPrefix("chat"), let scroll = largestScroll(window) {
+                func tree(_ view: NSView, _ depth: Int) -> String {
+                    guard depth < 9 else { return "" }
+                    return String(repeating: " ", count: depth) + "\(type(of: view)) \(view.frame) α\(view.alphaValue) \(view.isHidden ? "versteckt" : "") l\(view.layer?.opacity ?? -1)\n" + view.subviews.map { tree($0, depth + 1) }.joined()
+                }
+                try "sicht \(scroll.documentVisibleRect) dok \(scroll.documentView?.frame ?? .zero)\n\(tree(scroll, 0))".write(toFile: dir + "/lage-\(page.name).txt", atomically: true, encoding: .utf8)
+            }
             // Lange Seiten: mehrere Ausschnitte, bis das Ende erreicht ist.
             for part in 0..<6 {
                 try "\(window.windowNumber) \(page.name)\(part == 0 ? "" : "-\(part)")".write(toFile: next, atomically: true, encoding: .utf8)

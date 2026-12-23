@@ -6,40 +6,43 @@ import SwiftUI
 // verschwinden, die Einstellungsseite bleibt. Die Details liegen in den Bereichen Recherche, Werkzeuge und MCP-Server.
 
 enum Feature: String, CaseIterable, Identifiable {
-    case research, python, tools, mcp, readAloud, transcription
+    case research, python, tools, mcp, readAloud, transcription, overlay
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .research: L("Web-Recherche")
-        case .python: L("Python-Sandbox")
+        case .python: L("Dateien & Python")
         case .tools: L("Werkzeuge")
         case .mcp: L("MCP-Server und CLI")
         case .readAloud: L("Vorlesen")
         case .transcription: L("Transkription")
+        case .overlay: L("Overlay")
         }
     }
 
     var summary: String {
         switch self {
         case .research: L("Suche im Netz und Webseiten lesen, für belegte Antworten")
-        case .python: L("Rechnen, Diagramme, Datenauswertung")
+        case .python: L("Diagramme, Datenauswertung und Dateien im Arbeitsordner")
         case .tools: L("Rechner, frühere Screenshots ansehen, Quiz-Karten")
         case .mcp: L("Eigene Werkzeuge anschließen")
         case .readAloud: L("Antworten und Karten auf dem Gerät vorlesen")
         case .transcription: L("Diktat und Audiodateien auf dem Gerät")
+        case .overlay: L("Verso über jedem Dokument: vorlesen lassen, markieren, fragen")
         }
     }
 
     /// Was der Schalter im Chat bewirkt.
     var effect: String {
         switch self {
-        case .research: L("Das Modell darf im Netz suchen und Seiten lesen.")
+        case .research: L("Schaltet Websuche und „Webseiten lesen“ zusammen. Einzeln geht es weiter unten.")
         case .python: L("Das Modell darf Dateien schreiben und in der Sandbox ausführen.")
         case .tools: L("Rechner, Quiz-Karten und Rückfragen im Chat.")
         case .mcp: L("Eigene Werkzeug-Server im Chat. Nur im agentischen Modus.")
         case .readAloud: L("Lautsprecher unter jeder Antwort und beim Lernen. Ein Modell lädt erst, wenn du es benutzt.")
         case .transcription: L("Mikrofon in der Eingabe und Audiodateien als Anhang. Ein Modell lädt erst, wenn du es benutzt.")
+        case .overlay: L("Rahmen um PDF, Webseite oder Scan, mit kleinem Fenster zum Hören und Fragen. Fragen landen in normalen Chats.")
         }
     }
 
@@ -51,6 +54,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .mcp: "point.3.connected.trianglepath.dotted"
         case .readAloud: "speaker.wave.2"
         case .transcription: "waveform"
+        case .overlay: "viewfinder"
         }
     }
 }
@@ -62,7 +66,7 @@ enum FeatureSwitches {
         case .research: ["web_search", "browse_url"]
         case .python: ToolRegistry.fileTools
         case .tools: ["calculate", "recall_screenshot", "quiz_card", "ask_user"]
-        case .mcp, .readAloud, .transcription: []
+        case .mcp, .readAloud, .transcription, .overlay: []
         }
     }
 
@@ -72,6 +76,7 @@ enum FeatureSwitches {
         case .mcp: viewModel.mcpEnabled
         case .readAloud: viewModel.readAloudEnabled
         case .transcription: viewModel.transcriptionEnabled
+        case .overlay: viewModel.overlayEnabled
         case .python, .tools:
             toolNames(feature).contains { ToolRegistry.shared.tool(named: $0)?.isEnabled == true }
         }
@@ -90,6 +95,9 @@ enum FeatureSwitches {
         case .transcription:
             viewModel.transcriptionEnabled = on
             if on { viewModel.adoptSpeechModels() }
+        case .overlay:
+            viewModel.overlayEnabled = on
+            if on { OverlayWarmup.runIfNeeded() }
         case .python, .tools:
             for name in toolNames(feature) { ToolRegistry.shared.tool(named: name)?.isEnabled = on }
         }
@@ -140,7 +148,7 @@ struct FeaturesTabView: View {
                         details: .search)
                     SettingsHairline()
                     row(.python, icon: "terminal", tint: DS.Accent.indigo,
-                        title: L("Python-Sandbox"), subtitle: L("Rechnen, Diagramme, Datenauswertung"),
+                        title: Feature.python.title, subtitle: Feature.python.summary,
                         details: .tools)
                     SettingsHairline()
                     row(.tools, icon: "wrench.and.screwdriver", tint: DS.Accent.emerald,
@@ -161,6 +169,10 @@ struct FeaturesTabView: View {
                     row(.transcription, icon: "waveform", tint: DS.Accent.cyan,
                         title: L("Transkription"), subtitle: L("Diktat und Audiodateien auf dem Gerät"),
                         details: .transcription)
+                    SettingsHairline()
+                    row(.overlay, icon: "viewfinder", tint: DS.Accent.brand,
+                        title: L("Overlay"), subtitle: L("Verso über jedem Dokument: vorlesen lassen, markieren, fragen"),
+                        details: .overlay)
                 }
                 .id(revision)
             }

@@ -40,6 +40,16 @@ If a picture helps, the model writes the code for it, runs it in a sandbox on yo
   <img src=".github/assets/quiz.webp" width="420" alt="Interactive quiz cards in the chat">
 </p>
 
+### Read along in any document
+
+*New in 5.1.* Press `⌃⇧O` and a frame settles around the PDF, web page or slide in front of you. Verso reads it aloud, highlights the sentence and follows as you scroll. You keep scrolling and clicking in the document as usual.
+
+Something unclear? Ask by typing or speaking, then let it carry on reading. Switch to *Mark* to select text or circle a figure. Every document keeps its own chat.
+
+<p align="center">
+  <img src=".github/assets/overlay.webp" width="860" alt="The overlay on top of a textbook page, with a question about a highlighted sentence">
+</p>
+
 ### Keep what you learn
 
 Chats sort themselves into **topics**. Each topic has a page with its cards, weak spots, study plan, glossary and mock exam.
@@ -60,7 +70,7 @@ Chats sort themselves into **topics**. Each topic has a page with its cards, wea
 Read aloud works in German, English, Italian, Spanish and French, with the current sentence and word highlighted. Try the voices in the gallery and download the ones you like. Dictate your questions, or drop in a lecture recording and get a transcript with key points.
 
 <p align="center">
-  <img src=".github/assets/learning.webp" width="420" alt="Learning area with today’s cards">
+  <img src=".github/assets/voices.webp" width="420" alt="Voice gallery in the settings">
   <img src=".github/assets/light.webp" width="420" alt="Topic page in light mode">
 </p>
 
@@ -151,6 +161,7 @@ scripts/build-dist.sh --install
 
 | Version | Highlights |
 |---|---|
+| **5.1** | Overlay on top of any document: read along, mark, ask by text or voice. Services in other apps |
 | **5.0** | New name, topics, learning area, study plans, mock exams, files and tools per chat, guided mode for small models, reading aloud and transcription, MCP servers |
 | **4.0** | New design, English and German, settings per model, interactive simulations, automatic repair |
 | **3.0** | FSRS-5 flashcards, mistake log, slash commands, PDF export |

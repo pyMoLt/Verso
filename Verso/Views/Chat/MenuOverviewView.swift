@@ -5,6 +5,7 @@ import SwiftUI
 struct MenuOverviewView: View {
     struct Actions {
         var capture: () -> Void = {}
+        var overlay: () -> Void = {}
         var openMini: () -> Void = {}
         var openChat: (UUID) -> Void = { _ in }
         var newChat: () -> Void = {}
@@ -117,7 +118,7 @@ struct MenuOverviewView: View {
 
     /// Was keine Kachel ist, steht darunter: Beim Umbelegen geht nichts verloren. Vorlesen sitzt sonst am aktuellen Chat.
     private var rows: [OverviewItem] {
-        OverviewItem.allCases.filter { !viewModel.tuning.overviewTiles.contains($0) && $0 != .readAnswer }
+        OverviewItem.allCases.filter { !viewModel.tuning.overviewTiles.contains($0) && $0 != .readAnswer && ($0 != .overlay || viewModel.overlayEnabled) }
     }
 
     private var isReading: Bool { reader.isActive && reader.messageId == viewModel.lastReadableAnswerId }
@@ -126,7 +127,13 @@ struct MenuOverviewView: View {
         item == .readAnswer && isReading && reader.state != .paused ? "pause.fill" : item.symbol
     }
 
-    private func isEnabled(_ item: OverviewItem) -> Bool { item != .readAnswer || viewModel.lastReadableAnswerId != nil }
+    private func isEnabled(_ item: OverviewItem) -> Bool {
+        switch item {
+        case .readAnswer: viewModel.lastReadableAnswerId != nil
+        case .overlay: viewModel.overlayEnabled
+        default: true
+        }
+    }
 
     private func detail(_ item: OverviewItem) -> String? {
         if item == .learn { return viewModel.dueFlashcardsCount > 0 ? L("\(viewModel.dueFlashcardsCount) fällig") : nil }
@@ -136,6 +143,7 @@ struct MenuOverviewView: View {
     private func run(_ item: OverviewItem) {
         switch item {
         case .screenshot: actions.capture()
+        case .overlay: actions.overlay()
         case .mini: actions.openMini()
         case .newChat: actions.newChat()
         case .clipboard: actions.clipboard()

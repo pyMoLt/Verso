@@ -67,6 +67,8 @@ final class ReadAloudPlayer {
     private var segmentOffset: Double = 0
     private var generation = 0
     private(set) var isPlaying = false
+    /// Angehalten liefert der Player keine Zeit mehr: die Stelle vom Anhalten merken.
+    private var pausedAt: (index: Int, offset: Double)?
     /// Satz fertig abgespielt (letzter Satz → Ende der Nachricht).
     var onSegmentFinished: ((Int) -> Void)?
 
@@ -120,6 +122,7 @@ final class ReadAloudPlayer {
     }
 
     func reset() {
+        pausedAt = nil
         generation += 1
         node.stop()
         audios.removeAll()
@@ -141,6 +144,7 @@ final class ReadAloudPlayer {
     /// Spielt ab Satz `index` mit Versatz `offset` Sekunden.
     func play(from index: Int, offset: Double = 0) throws {
         try configure()
+        pausedAt = nil
         generation += 1
         node.stop()
         playingIndex = index
@@ -155,18 +159,21 @@ final class ReadAloudPlayer {
 
     func pause() {
         guard isPlaying else { return }
+        pausedAt = position
         node.pause()
         isPlaying = false
     }
 
     func resume() {
         guard !isPlaying, isConfigured else { return }
+        pausedAt = nil
         if !engine.isRunning { try? engine.start() }
         node.play()
         isPlaying = true
     }
 
     func stop() {
+        pausedAt = nil
         generation += 1
         node.stop()
         isPlaying = false
@@ -175,6 +182,7 @@ final class ReadAloudPlayer {
 
     /// Satz und Versatz, die gerade zu hören sind.
     var position: (index: Int, offset: Double) {
+        if let pausedAt { return pausedAt }
         let elapsed = Double(max(0, currentSample() - segmentStartSample)) / Self.sampleRate
         let duration = audios[playingIndex]?.duration ?? 0
         return (playingIndex, min(segmentOffset + elapsed, max(duration, segmentOffset)))

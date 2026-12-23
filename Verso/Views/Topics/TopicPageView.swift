@@ -70,17 +70,20 @@ struct TopicPageView: View {
             }
             HStack(alignment: .center, spacing: DS.Space.m) {
                 TopicDot(color: topic.color.color, size: 14, symbol: topic.symbol)
-                Text(topic.name)
-                    .uiFont(size: 22, weight: .semibold, design: .rounded)
-                    .lineLimit(1)
-                if let days = topic.daysUntilExam() {
-                    examBadge(days: days, color: topic.color.color)
+                FlowRow(spacing: DS.Space.m, lineSpacing: 2) {
+                    Text(topic.name)
+                        .uiFont(size: 22, weight: .semibold, design: .rounded)
+                        .lineLimit(1)
+                    if let days = topic.daysUntilExam() {
+                        examBadge(days: days, color: topic.color.color)
+                    }
                 }
                 Spacer(minLength: DS.Space.s)
                 Button { viewModel.createNewChat(inTopic: topic.id) } label: {
                     Label(L("Chat hier"), systemImage: "plus")
                 }
                 .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
+                .fixedSize()
                 .help(L("Neuer Chat in diesem Thema"))
                 Menu {
                     TopicContextMenu(viewModel: viewModel, topic: topic)

@@ -14,7 +14,7 @@ TABS = {
     'EndpointsTabView': 'endpoints', 'ModelTabView': 'model', 'ModelsTabView': 'models',
     'LearningModeTabView': 'learning', 'SearchTabView': 'search', 'ToolsTabView': 'tools',
     'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'data', 'WorkspaceStorageSection': 'data', 'DataSettingsView': 'data', 'AnswerModeSection': 'model',
-    'AppearanceTabView': 'appearance', 'FeaturesTabView': 'features', 'MCPServersView': 'mcp', 'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription',
+    'AppearanceTabView': 'appearance', 'FeaturesTabView': 'features', 'MCPServersView': 'mcp', 'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription', 'OverlaySettingsView': 'overlay',
 }
 
 def block_end(s, start):

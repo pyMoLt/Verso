@@ -44,4 +44,52 @@ final class ReadAloudStartLiveTests: XCTestCase {
         if let out = env["VERSO_SPEECH_OUT"] { try lines.joined(separator: "\n").write(toFile: out + "/start.txt", atomically: true, encoding: .utf8) }
         XCTAssertLessThan(times[.instant]!, times[.complete]!)
     }
+
+    /// Text, der erst nach und nach kommt: Overlay-Dokument und eine Antwort, die noch geschrieben wird.
+    func testGrowingText() async throws {
+        guard ProcessInfo.processInfo.environment["VERSO_READALOUD_LIVE"] != nil else { throw XCTSkip("VERSO_READALOUD_LIVE nicht gesetzt") }
+        let controller = ReadAloudController.shared
+        controller.isMuted = true
+        controller.settings.start = .instant
+        controller.appLanguage = .de
+        controller.speed = 2
+        defer { controller.stop(); controller.isMuted = false; controller.speed = 1 }
+        func wait(_ what: String, seconds: Double = 25, until done: () -> Bool) async throws {
+            let end = Date().addingTimeInterval(seconds)
+            while !done() { guard Date() < end else { return XCTFail("\(what) nicht erreicht: \(controller.state) \(controller.errorMessage ?? "")") }; try await Task.sleep(for: .milliseconds(20)) }
+        }
+        func sentences(_ text: String) -> [ReadAloudSegment] { ReadAloudPreparer.segments(from: text, fixedLanguage: .de, fallback: .de, formulaMode: .simple) }
+        // Dokument: Ende erreicht → warten → neuer Text → weiter. Der Chat-Wechsel stört nicht.
+        let document = UUID()
+        controller.start(document: document, segments: sentences("Osmose ist wichtig. Wasser fließt."))
+        controller.sessionChanged(to: UUID())
+        try await wait("Ende des Bekannten") { controller.isWaitingForText }
+        XCTAssertEqual(controller.place.spot.segment, 2)
+        controller.append(sentences("Die Zelle schwillt an."), to: document)
+        try await wait("dritter Satz") { controller.state == .playing && controller.place.spot.segment == 2 }
+        // Eine Antwort dazwischen; danach ist das Dokument noch da.
+        let answer = UUID(), chat = UUID()
+        var text = ""
+        for piece in ["Gute Frage. ", "Das liegt am ", "Gefälle. $$", "E = m$$ Das ist ", "alles."] {
+            text += piece
+            controller.follow(messageId: answer, sessionId: chat, markdown: text, isFinal: false)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        XCTAssertEqual(controller.segments.first?.display, "Gute Frage.")
+        controller.follow(messageId: answer, sessionId: chat, markdown: text, isFinal: true)
+        XCTAssertEqual(controller.segments.last?.display, "Das ist alles.")
+        try await wait("Ende der Antwort") { !controller.isActive }
+        controller.follow(messageId: answer, sessionId: chat, markdown: text + " Mehr.", isFinal: false)
+        XCTAssertEqual(controller.knownSegments(document).count, 3)
+        controller.start(document: document, segments: [], at: 2)
+        try await wait("Weiterlesen") { controller.state == .playing && controller.place.spot.segment == 2 }
+        // Beendet heißt beendet.
+        let second = UUID()
+        controller.follow(messageId: second, sessionId: chat, markdown: "Eins. Zwei.", isFinal: false)
+        controller.stop()
+        controller.follow(messageId: second, sessionId: chat, markdown: "Eins. Zwei. Drei.", isFinal: false)
+        XCTAssertFalse(controller.isActive)
+        controller.forget(document: document)
+        XCTAssertTrue(controller.knownSegments(document).isEmpty)
+    }
 }

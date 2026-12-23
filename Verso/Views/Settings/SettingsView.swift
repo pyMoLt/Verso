@@ -372,6 +372,7 @@ struct SettingsView: View {
         case .mcp: MCPServersView(viewModel: viewModel)
         case .readAloud: ReadAloudSettingsView(viewModel: viewModel)
         case .transcription: TranscriptionSettingsView(viewModel: viewModel)
+        case .overlay: OverlaySettingsView(viewModel: viewModel)
         }
     }
 
@@ -435,7 +436,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
         case .models: [.endpoints, .model, .models]
         case .speech: [.readAloud, .transcription]
         case .learning: [.learning]
-        case .features: [.features, .search, .tools, .mcp]
+        case .features: [.features, .overlay, .search, .tools, .mcp]
         case .advanced: [.advanced, .data]
         }
     }
@@ -456,6 +457,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case readAloud = "ReadAloud"
     case transcription = "Transcription"
     case data = "Data"
+    case overlay = "Overlay"
 
     /// Funktion mit Haupt-Schalter oben auf der Seite.
     var feature: Feature? {
@@ -464,6 +466,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mcp: .mcp
         case .readAloud: .readAloud
         case .transcription: .transcription
+        case .overlay: .overlay
         default: nil
         }
     }
@@ -494,6 +497,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mcp: L("MCP-Server")
         case .readAloud: L("Vorlesen")
         case .transcription: L("Transkription")
+        case .overlay: L("Overlay")
         case .data: L("Daten & Speicher")
         }
     }
@@ -513,6 +517,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mcp: "point.3.connected.trianglepath.dotted"
         case .readAloud: "speaker.wave.2"
         case .transcription: "waveform"
+        case .overlay: "viewfinder"
         case .data: "internaldrive"
         }
     }
@@ -532,6 +537,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mcp: DS.Accent.indigo
         case .readAloud: DS.Accent.indigo
         case .transcription: DS.Accent.cyan
+        case .overlay: DS.Accent.brand
         case .data: DS.Accent.blue
         }
     }
@@ -542,15 +548,16 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .model: L("Modell-Parameter, Kontextfenster und Hintergrund-Jobs")
         case .models: L("Einstellungen pro Modell: Denken, Denkstärke, Sampling und Sonderschalter")
         case .learning: L("Didaktik, Lernstil und Antwortverhalten")
-        case .search: L("Websuche, Quellen und lokales Browsing")
+        case .search: L("Alles, was ins Netz geht: Suche, Webseiten und Fachquellen")
         case .hotkeys: L("Globale Tastenkürzel für schnellen Zugriff")
-        case .tools: L("Werkzeuge, System-Integration und Berechtigungen")
-        case .advanced: L("Hintergrundaufgaben, Kontext, Dokumente und alle Feinregler")
+        case .tools: L("Alles, was auf dem Mac läuft: Rechner, Quiz, Dateien und Python")
+        case .advanced: L("Berechtigungen, Hintergrundaufgaben, Kontext und alle Feinregler")
         case .appearance: L("Hell oder dunkel, Akzentfarbe, Glas, Farbfeld und Bewegung")
         case .features: L("Was Verso kann – ein- und ausschalten")
         case .mcp: L("Eigene Werkzeuge über MCP anschließen")
         case .readAloud: L("Antworten auf dem Gerät vorlesen")
         case .transcription: L("Diktat und Audiodateien auf dem Gerät")
+        case .overlay: L("Vorlesen, markieren und fragen über jedem Dokument")
         case .data: L("Speicherorte, Arbeitsordner und Zurücksetzen")
         }
     }

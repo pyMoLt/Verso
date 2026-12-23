@@ -23,7 +23,7 @@ extension ChatViewModel {
 
     /// Denken laut Arbeitsweise. Eine eigene Einstellung des Modells geht vor; nil = der Server entscheidet.
     func defaultThinking(for profile: EndpointProfile?) -> ThinkingMode? {
-        modesWithoutThinking.contains(answerMode(for: profile)) ? .off : nil
+        asksWithoutThinking || modesWithoutThinking.contains(answerMode(for: profile)) ? .off : nil
     }
 
     func setThinking(_ on: Bool, for mode: AnswerMode) {
@@ -117,6 +117,11 @@ extension ChatViewModel {
             parts[index]["text"] = extended(parts[index]["text"] as? String ?? "")
             messages[last]["content"] = parts
         }
+        // Rückfrage zur Grafik von eben: Ohne Werkzeuge kann das Modell sie nicht selbst holen, also geht sie mit.
+        if task.isEmpty, cut == nil, modelSeesGeneratedImages, let text = messages[last]["content"] as? String,
+           let plot = Self.latestPlot(in: history), let image = Self.modelImageBase64(plot) {
+            messages[last] = EndpointManager.userImageMessage(text: text + "\n\n[Das Bild ist deine Grafik von eben.]", base64: image, provider: profile.provider)
+        }
         return messages
     }
 
@@ -124,6 +129,13 @@ extension ChatViewModel {
     static func languageHint(_ messages: [ChatMessage]) -> String {
         let question = messages.last { $0.role == "user" && !QuizProgress.isAnswer($0.content) }
         return AnswerLanguage.hint(for: question?.displayText ?? question?.content ?? "")
+    }
+
+    /// Eigene Grafik aus der Antwort direkt vor der letzten Frage.
+    static func latestPlot(in history: [ChatMessage]) -> UUID? {
+        guard let question = history.lastIndex(where: { $0.role == "user" }) else { return nil }
+        let answer = history[..<question].reversed().prefix { $0.role != "user" }
+        return answer.flatMap { $0.toolCalls ?? [] }.flatMap { $0.researchImages ?? [] }.last { $0.sourceURL.hasPrefix(ResearchImageRef.plotScheme) && !$0.isHTML }?.imageID
     }
 
     // MARK: Ablauf wählen
@@ -382,9 +394,10 @@ extension ChatViewModel {
     /// Führt ein Skript aus und lässt es bei Fehlern höchstens zweimal im Hintergrund korrigieren.
     /// `needsImage`: Läuft das Skript durch, ohne eine Grafik zu speichern, zählt auch das als Fehler.
     private func runWithFixes(path: String, code: String, profile: EndpointProfile, sessionId: UUID, generation: UUID,
-                              needsImage: Bool = false) async -> (call: ToolCallInfo, result: ToolResult) {
+                              needsImage: Bool = false, needsOutput: Bool = false) async -> (call: ToolCallInfo, result: ToolResult) {
         func problem(_ result: ToolResult) -> String? {
             if Self.needsFix(result) { return String(result.content.suffix(1_500)) }
+            if needsOutput, Self.isSilent(result) { return "Das Skript lief ohne Fehler, hat aber nichts ausgegeben und keine Datei geschrieben. Schreib den vollständigen Code und gib jedes Ergebnis mit print() aus." }
             let hasOutput = result.artifacts.contains { if case .researchImages(let refs) = $0 { return !refs.isEmpty } else { return false } }
             return needsImage && !hasOutput ? "Das Skript lief ohne Fehler, hat aber keine Grafik gezeichnet und gespeichert. Prüfe, ob der Code zum Zeichnen wirklich ausgeführt wird, und ende mit plt.savefig(\"grafik.png\")." : nil
         }
@@ -410,6 +423,36 @@ extension ChatViewModel {
             guard let workspace = try? await FileToolContext.shared.workspace(sessionId.uuidString) else {
                 return answerWithoutFiles(profile: profile, url: url, sessionId: sessionId, targetId: targetId, generation: generation)
             }
+            // Neue Textdatei: Kleine Modelle schreiben den Inhalt sicher, ein Skript dafür oft nicht.
+            if let name = TaskIntent.newTextFile(in: question), !FileManager.default.fileExists(atPath: workspace.root.appendingPathComponent(name).path),
+               let sIdx = sessions.firstIndex(where: { $0.id == sessionId }) {
+                func pending(_ content: String) -> ToolCallInfo {
+                    ToolCallInfo(id: "app_\(targetId.uuidString.prefix(8))", index: 0, name: "write_file", arguments: Self.jsonString(["path": name, "content": content]))
+                }
+                let request = guidedMessages(sessionIdx: sIdx, profile: profile, task: GuidedPrompts.fileContent(name), before: targetId)
+                let raw = await guidedStep(request, profile: profile, maxTokens: 3_000, showIn: (sessionId, targetId)) { [weak self] in
+                    self?.updateMessage(targetId, in: sessionId) { $0.toolCalls = [pending("")] }
+                }
+                guard isCurrent(generation) else { return }
+                let content = (raw.flatMap(RunnableCode.block) ?? raw ?? "").replacingOccurrences(of: #"(?s)<think>.*?</think>"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if content.count > 20 {
+                    var calls = [pending(content)]
+                    let result = await Self.runTools(calls, sessionID: sessionId.uuidString).first?.1 ?? .failure("Nicht gespeichert.")
+                    guard isCurrent(generation), let sIdx = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
+                    calls[0].result = result.formatted
+                    _ = applyArtifacts([0: result.artifacts], to: &calls, sessionIdx: sIdx)
+                    updateMessage(targetId, in: sessionId) { $0.toolCalls = calls }
+                    if !result.isError {
+                        let answerId = UUID()
+                        sessions[sIdx].messages.append(ChatMessage(id: answerId, role: "assistant", content: ""))
+                        currentIntent = .none
+                        let messages = guidedMessages(sessionIdx: sIdx, profile: profile, task: GuidedPrompts.fileWritten(name, content: String(content.prefix(4_000))), before: targetId)
+                        startStream(profile: profile, url: url, messages: messages, targetMsgId: answerId, sessionId: sessionId, generation: generation)
+                        return
+                    }
+                }
+            }
             let files = await Task.detached { Self.fileOverview(workspace) }.value
             let raw = await guidedStep(GuidedPrompts.compute(question, files: files) + AnswerLanguage.hint(for: question), profile: profile, maxTokens: 2_500, showIn: (sessionId, targetId)) { [weak self] in
                 self?.updateMessage(targetId, in: sessionId) {
@@ -419,7 +462,7 @@ extension ChatViewModel {
             guard isCurrent(generation) else { return }
             var task = ""
             if let code = raw.flatMap(RunnableCode.block) {
-                let (call, result) = await runWithFixes(path: "rechnung.py", code: code, profile: profile, sessionId: sessionId, generation: generation)
+                let (call, result) = await runWithFixes(path: "rechnung.py", code: code, profile: profile, sessionId: sessionId, generation: generation, needsOutput: true)
                 guard isCurrent(generation), let sIdx = sessions.firstIndex(where: { $0.id == sessionId }),
                       let mIdx = sessions[sIdx].messages.firstIndex(where: { $0.id == targetId }) else { return }
                 var calls = [call]
@@ -427,7 +470,7 @@ extension ChatViewModel {
                 _ = applyArtifacts([0: result.artifacts], to: &calls, sessionIdx: sIdx)
                 calls = Self.renumberCitations(in: calls, after: sessions[sIdx].messages[..<mIdx].flatMap { $0.toolCalls ?? [] })
                 sessions[sIdx].messages[mIdx].toolCalls = calls
-                if !Self.needsFix(result) {
+                if !Self.needsFix(result), !Self.isSilent(result) {
                     let wantsCode = question.range(of: #"\b([\w-]*programm|skript|script|program|code)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
                     let final = ToolArguments.string(ToolArguments.object(calls[0].arguments), "content")
                     task = GuidedPrompts.answerWithOutput(String((ToolCallPresentation(call: calls[0]).codeRun?.output ?? result.content).prefix(6_000)),
@@ -662,7 +705,10 @@ extension ChatViewModel {
         let asked = question?.displayText ?? question?.content ?? ""
         let intent = mode == .guided && currentIntent != .none ? currentIntent
             : TaskIntent.detect(asked, hasOutput: lastOutputCode(in: session) != nil)
-        guard intent.needsFiles, let found = RunnableCode.find(in: message.content, intent: intent) else { return false }
+        // „Berechne/Speichere … mit Python“, aber kein Werkzeug benutzt: ausführen, danach antwortet das Modell mit dem echten Ergebnis.
+        let usedTools = session.messages[..<mIdx].reversed().prefix { $0.role != "user" }.contains { $0.toolCalls?.isEmpty == false }
+        let runsProgram = mode == .agentic && intent == .compute && !usedTools
+        guard intent.needsFiles || runsProgram, let found = RunnableCode.find(in: message.content, intent: intent) else { return false }
 
         // Der Verlauf sieht danach aus, als hätte das Modell das Werkzeug selbst benutzt – das zeigt ihm
         // zugleich für die nächste Frage, wie es geht.
@@ -690,7 +736,7 @@ extension ChatViewModel {
             _ = applyArtifacts([0: result.artifacts], to: &calls, sessionIdx: sIdx)
             calls = Self.renumberCitations(in: calls, after: sessions[sIdx].messages[..<index].flatMap { $0.toolCalls ?? [] })
 
-            if Self.needsFix(result), mode == .agentic {
+            if Self.needsFix(result) || runsProgram, mode == .agentic {
                 // Mit Werkzeugen repariert das Modell seinen Code selbst weiter.
                 sessions[sIdx].messages.removeAll { $0.id == answerId }
                 agentLoop.round += 1
@@ -701,13 +747,16 @@ extension ChatViewModel {
                 return
             }
             let numbers = (calls[0].researchImages ?? []).map(\.number)
-            // Dem Modell genügt später der Kern des Ergebnisses; eigene Bilder braucht es hier nicht mehr.
-            calls[0].modelImages = nil
             sessions[sIdx].messages[index].toolCalls = calls
             updateMessage(answerId, in: sessionId) { $0.content = numbers.isEmpty ? original : found.answer(showing: numbers) }
             finishExchange(sessionId: sessionId)
         }
         return true
+    }
+
+    /// Lief durch, zeigt aber nichts: keine Ausgabe, keine Datei, kein Bild (kleine Modelle „reparieren“ gern alles weg).
+    static func isSilent(_ result: ToolResult) -> Bool {
+        result.artifacts.isEmpty && result.content.contains("(Keine Konsolenausgabe)") && !result.content.contains("Neue oder geänderte Dateien")
     }
 
     static func needsFix(_ result: ToolResult) -> Bool { result.isError || result.content.contains(CodingTool.htmlScriptErrorPrefix) }

@@ -9,15 +9,16 @@ struct ToolsTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            settingsSection(icon: "wrench.and.screwdriver.fill", title: L("Integrierte KI-Werkzeuge"), tint: DS.Accent.emerald) {
+            SettingsPointer(text: L("Websuche, Webseiten lesen und Quellen stehen unter „Recherche“."), button: L("Recherche")) { viewModel.openSettings(tab: SettingsTab.search.rawValue) }
+            settingsSection(icon: "wrench.and.screwdriver.fill", title: L("Was das Modell benutzen darf"), tint: DS.Accent.emerald) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
-                    Text(L("Deaktivierte Tools tauchen weder im API-Schema noch im System-Prompt auf – sie verbrauchen kein Kontext-Budget."))
+                    Text(L("Alles hier läuft auf deinem Mac. Ausgeschaltetes erfährt das Modell gar nicht erst."))
                         .uiFont(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 4)
 
-                    ForEach(Array(ToolRegistry.shared.switchableTools.enumerated()), id: \.element.name) { idx, tool in
+                    ForEach(Array(localTools.enumerated()), id: \.element.name) { idx, tool in
                         if idx > 0 { SettingsHairline() }
                         ToolToggleRow(tool: tool, isEnabled: binding(for: tool))
                     }
@@ -47,9 +48,8 @@ struct ToolsTabView: View {
                 }
             }
 
-            // Konfiguration von SearXNG-URL und Zeichen-Limit lebt nur im Tab „Recherche“.
             Group {
-                settingsSection(icon: "terminal.fill", title: L("Python-Sandbox"), tint: DS.Accent.indigo) {
+                settingsSection(icon: "terminal.fill", title: L("Python-Umgebung"), tint: DS.Accent.indigo) {
                     VStack(alignment: .leading, spacing: DS.Space.m) {
                         HStack(spacing: DS.Space.s) {
                             Image(systemName: pythonStatusSymbol)
@@ -84,22 +84,14 @@ struct ToolsTabView: View {
                 }
             }
 
-            if toolStates["web_search"] == true || toolStates["browse_url"] == true {
-                settingsSection(icon: "magnifyingglass", title: L("Websuche & URL-Browsing"), tint: DS.Accent.cyan) {
-                    Text(L("SearXNG-URL, Fachquellen und das Zeichen-Limit fürs URL-Browsing werden im Tab „Recherche“ konfiguriert."))
-                        .uiFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             Group {
                 PythonInternetSection(viewModel: viewModel)
                 HTMLLibrariesSection(viewModel: viewModel)
             }
 
             SettingsDisclosureSection(
-                title: L("Erweitert (Tools & Sandbox)"),
-                subtitle: L("Python-Laufzeit, Ausgabelänge, Lesemenge, Diagramm-Auflösung und Seiten-Cache"),
+                title: L("Erweitert (Python und Dateien)"),
+                subtitle: L("Laufzeit, Ausgabelänge, Lesemenge und Diagramm-Auflösung"),
                 icon: "slider.horizontal.3",
                 tint: DS.Accent.emerald
             ) {
@@ -152,26 +144,15 @@ struct ToolsTabView: View {
                         stepperBadge(L("\(viewModel.pythonPlotDpi) dpi"), value: $viewModel.pythonPlotDpi, range: 100...300, step: 25)
                     }
 
-                    SettingsHairline()
-
-                    SettingsRow(
-                        title: L("Seiten-Cache Dauer"),
-                        subtitle: L("Wie lange gelesene Webseiten im Arbeitsspeicher vorgehalten werden."),
-                        icon: "clock.arrow.circlepath",
-                        tint: DS.Accent.cyan,
-                        help: L("Erlaubt Folgefragen zu einer geöffneten Webseite ohne erneuten Download (60–3600 s, Standard 600 s / 10 min).")
-                    ) {
-                        stepperBadge(L("\(Int(viewModel.documentCacheDuration / 60)) min"), value: Binding(
-                            get: { Int(viewModel.documentCacheDuration / 60) },
-                            set: { viewModel.documentCacheDuration = Double($0 * 60) }
-                        ), range: 1...60, step: 1)
-                    }
                 }
             }
         }
         .onAppear { loadStates() }
         .onChange(of: toolStates) { _, _ in applyStates() }
     }
+
+    /// Netz-Werkzeuge stehen unter „Recherche“.
+    private var localTools: [AppTool] { ToolRegistry.shared.switchableTools.filter { !["web_search", "browse_url"].contains($0.name) } }
 
     private var pythonStatusSymbol: String {
         switch viewModel.pythonEnvironmentStatus {
@@ -231,10 +212,22 @@ private struct ToolToggleRow: View {
         }
     }
 
+    private static func explanation(_ name: String) -> String? {
+        switch name {
+        case "run_file": L("Legt Dateien im Arbeitsordner des Chats an, führt Python aus und zeigt Ergebnisse.")
+        case "quiz_card": L("Fragt dich mit Karten im Chat ab.")
+        case "ask_user": L("Fragt nach, wenn deine Frage mehrere Antworten zulässt.")
+        case "calculate": L("Rechnet exakt, statt im Kopf zu schätzen.")
+        case "recall_screenshot": L("Sieht sich frühere Screenshots des Chats noch einmal an.")
+        default: nil
+        }
+    }
+
     var body: some View {
         SettingsRow(
-            title: L(dynamic: tool.displayName),
-            subtitle: L("Tool-ID: \(tool.name)")
+            title: tool.name == "run_file" ? Feature.python.title : L(dynamic: tool.displayName),
+            subtitle: Self.explanation(tool.name) ?? L("Tool-ID: \(tool.name)"),
+            help: L("Tool-ID: \(tool.name)")
         ) {
             HStack(spacing: DS.Space.s) {
                 UsageBadge(counts: counts)
@@ -255,15 +248,15 @@ private struct PythonInternetSection: View {
 
     var body: some View {
         SettingsDisclosureSection(
-            title: L("Erweitert (Internet für Python)"),
+            title: L("Erweitert (Downloads durch Python)"),
             subtitle: L("Downloads aus Python-Skripten: erlaubte Domains, Größe, Anzahl und Dateitypen"),
             icon: "network",
             tint: DS.Accent.indigo
         ) {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 SettingsRow(
-                    title: L("Internet für Python"),
-                    subtitle: L("Python lädt Daten nur über https. Jede neue Domain bestätigst du einmal (Einmal, Immer, Ablehnen)."),
+                    title: L("Python darf Dateien laden"),
+                    subtitle: L("Unabhängig von der Recherche: Skripte laden Daten nur über https. Jede neue Domain bestätigst du einmal (Einmal, Immer, Ablehnen)."),
                     icon: "network",
                     tint: DS.Accent.indigo,
                     help: L("Python verbindet sich nur mit einem Proxy der App. Lokale Adressen und dein Tailnet sind immer gesperrt. Heruntergeladene Programme, Installer und Skripte werden nach dem Lauf entfernt und nie ausgeführt.")

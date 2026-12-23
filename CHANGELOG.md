@@ -2,6 +2,36 @@
 
 All notable changes to Verso. Up to version 4 the app was called LernAssist.
 
+## 5.1.0
+
+Verso can now sit on top of any document.
+
+### Added
+
+- **Overlay** (`⌃⇧O`): a frame fits itself around the window in front of you, with a small window for listening and asking next to it. *Reach through* leaves scrolling and clicking to the document. *Mark* freezes the view, so you can select text and draw.
+- Verso reads aloud what is inside the frame, highlights the sentence and picks up new text as you scroll. If you like, it scrolls for you.
+- Ask by typing or speaking. The answer comes as text, or spoken with subtitles. Afterwards Verso continues reading where you left off.
+- **One chat per document**: questions from the overlay go to a normal chat that belongs to the file or web address, with topics, cards and tools as usual.
+- **Services in other apps**: select text, right-click, *Read Aloud with Verso* or *Ask Verso*.
+- **Review due cards** right in the menu bar overview.
+
+### Changed
+
+- **Permissions in one place**: *Settings → Advanced → Permissions* shows the live state of screen recording, accessibility, microphone and notifications.
+- *Research* holds everything that goes online, *Tools & Python* everything that runs on your Mac.
+- Follow-up questions see the latest chart as an image, also in guided mode.
+- Programs that a model only writes into its answer are run, and the model answers with the real result.
+- Guided mode writes new text files directly and repairs scripts that produce no output.
+
+### Fixed
+
+- *Explain selection* reads the selection directly and restores the clipboard completely.
+- The text size setting applies to answers too.
+- Formulas in interactive pages are typeset, and taller pages show completely.
+- Switching from a long to a short chat no longer shows an empty chat until you scroll.
+- One failed sentence no longer ends reading aloud. Reading pauses when the Mac sleeps or locks.
+- Headers and buttons wrap in narrow windows instead of breaking words.
+
 ## 5.0.0
 
 A new name, a new structure around topics, and a model that works with files on its own.

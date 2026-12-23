@@ -246,12 +246,22 @@ extension ChatViewModel {
         // Die Frage davor gibt dem Modell den Zusammenhang.
         let question = session.messages.prefix(while: { $0.id != messageId }).last(where: { $0.role == "user" })
         let context = (question.map { "Frage: \($0.displayText ?? $0.content)\n\n" } ?? "") + "Erklärung:\n" + String(source.prefix(8_000))
-        let sessionId = session.id
-        let cardBudget = max(1, min(5, flashcardCardsPerResponse))
         // Bildkarte: nur wenn Frage oder Antwort ein Bild enthält, höchstens eine pro Nachricht und
         // höchstens `maxImageCardsPerChat` pro Chat.
         let images = imageCardCount(in: session) < Self.maxImageCardsPerChat
             ? Array(Self.turnImages(in: session.messages, answerId: messageId).suffix(3)) : []
+        rememberAsFlashcards(context: context, images: images, sessionId: session.id, messageId: messageId)
+    }
+
+    /// Aus einer Stelle, die nicht in einem Chat steht (Overlay). Die Karten gehören zum geöffneten Chat.
+    func rememberAsFlashcards(text: String, from document: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        rememberAsFlashcards(context: "Stelle aus „\(document)“:\n" + String(text.prefix(8_000)), images: [], sessionId: activeSessionId, messageId: nil)
+    }
+
+    private func rememberAsFlashcards(context: String, images: [String], sessionId: UUID, messageId: UUID?) {
+        let cardBudget = max(1, min(5, flashcardCardsPerResponse))
         backgroundJobStatus = L("Erstelle Karteikarten …")
         Task {
             let generated = await generateFlashcards(

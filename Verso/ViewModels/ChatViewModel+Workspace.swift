@@ -66,10 +66,11 @@ extension ChatViewModel {
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.base64EncodedString()
     }
 
-    /// Beginn einer neuen Frage: Bilder aus früheren Runden gehen nicht mehr mit. Was sie zeigen, steht
-    /// in der Antwort; ansehen kann das Modell sie jederzeit wieder mit `read_file`.
+    /// Beginn einer neuen Frage: Nur die zuletzt gezeigten Bilder gehen weiter mit – Rückfragen meinen fast immer sie, und
+    /// der Cache des Servers bleibt gültig. Ältere sieht sich das Modell bei Bedarf mit `read_file` an.
     func releaseModelImages(sessionIdx: Int) {
-        for m in sessions[sessionIdx].messages.indices {
+        let newest = sessions[sessionIdx].messages.lastIndex { $0.toolCalls?.contains { $0.modelImages?.isEmpty == false } == true }
+        for m in sessions[sessionIdx].messages.indices where m != newest {
             guard let calls = sessions[sessionIdx].messages[m].toolCalls, calls.contains(where: { $0.modelImages != nil }) else { continue }
             sessions[sessionIdx].messages[m].toolCalls = calls.map { call in
                 var call = call

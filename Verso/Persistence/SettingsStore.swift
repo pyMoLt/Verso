@@ -154,6 +154,8 @@ struct PersistedSettings: Codable {
     /// Klick auf das Menüleisten-Symbol.
     var menuBarClick: MenuBarClick = .overview
     var tuning = Tuning()
+    var overlay = OverlaySettings()
+    var overlayEnabled = true
     /// Die Übersicht hat den Screenshot als Standard-Klick abgelöst: einmal umstellen, danach gilt die Wahl.
     var menuOverviewIntroduced = true
 
@@ -305,7 +307,7 @@ struct PersistedSettings: Codable {
         case alwaysOnTop, colorFieldFollowsTopic, reminderEnabled, reminderMinutes
         case autoAssignTopics, autoGlossary, mcpEnabled, mcpServers
         case recentTopicSlots, topicSortOrder, topicArchiveAfterExamDays, topicArchiveInactiveDays
-        case tuning
+        case tuning, overlay, overlayEnabled
         case readAloudEnabled, transcriptionEnabled, readAloud, transcriptionUnloadPolicy, transcriptionModel, transcriptionLanguage, audioIntroduced, menuBarClick, menuOverviewIntroduced
         // Älteres Flachformat:
         case legacyApiEndpoint = "apiEndpoint"
@@ -426,6 +428,8 @@ struct PersistedSettings: Codable {
         }
         audioIntroduced = true
         tuning = (try? c.decodeIfPresent(Tuning.self, forKey: .tuning)) ?? Tuning()
+        overlay = (try? c.decodeIfPresent(OverlaySettings.self, forKey: .overlay)) ?? OverlaySettings()
+        overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? true
         menuBarClick = (try? c.decodeIfPresent(MenuBarClick.self, forKey: .menuBarClick)) ?? .overview
         if (try? c.decodeIfPresent(Bool.self, forKey: .menuOverviewIntroduced)) != true, menuBarClick == .screenshot { menuBarClick = .overview }
         menuOverviewIntroduced = true
@@ -534,6 +538,8 @@ struct PersistedSettings: Codable {
         try c.encodeIfPresent(transcriptionLanguage, forKey: .transcriptionLanguage)
         try c.encode(audioIntroduced, forKey: .audioIntroduced)
         try c.encode(tuning, forKey: .tuning)
+        try c.encode(overlay, forKey: .overlay)
+        try c.encode(overlayEnabled, forKey: .overlayEnabled)
         try c.encode(menuBarClick, forKey: .menuBarClick)
         try c.encode(menuOverviewIntroduced, forKey: .menuOverviewIntroduced)
     }

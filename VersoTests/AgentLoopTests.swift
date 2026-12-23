@@ -161,6 +161,18 @@ final class AgentLoopTests: XCTestCase {
         for text in ["Zeichne eine Sinuskurve", "Mach mir dazu eine Grafik mit Vmax = 100", "Plot x^2"] { XCTAssertFalse(TaskIntent.lacksTopic(text), text) }
     }
 
+    func testNewTextFilesAreWrittenDirectly() {
+        XCTAssertEqual(TaskIntent.newTextFile(in: "Erstelle mir einen Lernplan für 5 Tage zur Biochemie als Datei lernplan.csv."), "lernplan.csv")
+        XCTAssertEqual(TaskIntent.newTextFile(in: "Leg eine Datei notizen.md mit drei Stichpunkten zur Diffusion an."), "notizen.md")
+        for text in ["Erzeuge mit Python eine Tabelle und speichere sie als werte.csv.", "Ergänze in notizen.md einen Stichpunkt.", "Lies werte.csv ein.", "Erstelle einen Lernplan."] { XCTAssertNil(TaskIntent.newTextFile(in: text), text) }
+    }
+
+    func testSilentScriptsCountAsFailed() {
+        XCTAssertTrue(ChatViewModel.isSilent(ToolResult(content: "--- AUSGABE (rechnung.py) ---\n(Keine Konsolenausgabe)")))
+        XCTAssertFalse(ChatViewModel.isSilent(ToolResult(content: "--- AUSGABE (rechnung.py) ---\n[2, 3, 5]")))
+        XCTAssertFalse(ChatViewModel.isSilent(ToolResult(content: "--- AUSGABE (a.py) ---\n(Keine Konsolenausgabe)\n\nNeue oder geänderte Dateien: werte.csv")))
+    }
+
     func testRunnableCodeIsFoundInAnswers() throws {
         let html = "Hier ist sie:\n\n```html\n<!DOCTYPE html>\n<html><body>x</body></html>\n```\n\nBewege den Regler."
         let found = try XCTUnwrap(RunnableCode.find(in: html, intent: .interactive))
@@ -171,6 +183,12 @@ final class AgentLoopTests: XCTestCase {
         XCTAssertNil(RunnableCode.find(in: "```python\nprint(1)\n```", intent: .chart), "nichts zu zeichnen")
         XCTAssertNil(RunnableCode.find(in: "```html\n<div>Teil</div>\n```", intent: .interactive), "nur ein Schnipsel")
         XCTAssertNil(RunnableCode.find(in: "Ohne Code", intent: .chart))
+        // „Speichere sie als werte.csv“: Das Modell zeigt nur das Programm und behauptet, die Datei sei da.
+        let saving = "```python\nimport pandas as pd\ndf.to_csv(\"werte.csv\", index=False)\n```\nDie Datei wurde angelegt."
+        XCTAssertEqual(TaskIntent.detect("Erzeuge mit Python eine Tabelle und speichere sie als werte.csv."), .compute)
+        XCTAssertEqual(RunnableCode.find(in: saving, intent: .compute)?.path, "programm.py")
+        XCTAssertNil(RunnableCode.find(in: saving, intent: .none), "nur erklärter Code läuft nicht")
+        XCTAssertNil(RunnableCode.find(in: "```python\ndef f(x): return x\n```", intent: .compute), "nichts auszuführen")
     }
 
     func testGuidedMaterialFitsTheWindow() {

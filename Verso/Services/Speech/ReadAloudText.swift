@@ -78,6 +78,14 @@ nonisolated enum ReadAloudPreparer {
         return result
     }
 
+    /// Text ohne eine noch offene Formel oder einen offenen Codeblock am Ende (Antwort, die noch geschrieben wird).
+    static func closedPart(_ markdown: String) -> String {
+        ["```", "$$"].reduce(markdown) { text, fence in
+            let parts = text.components(separatedBy: fence)
+            return parts.count.isMultiple(of: 2) ? parts.dropLast().joined(separator: fence) : text
+        }
+    }
+
     enum Block: Equatable {
         case text(String)
         case code

@@ -248,6 +248,10 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
     @Published var menuBarClick: MenuBarClick = .overview
     /// Feinwerte (Einstellungen, jeweils unter „Erweitert“).
     @Published var tuning = Tuning() { didSet { Tuning.current = tuning } }
+    @Published var overlaySettings = OverlaySettings()
+    @Published var overlayEnabled = true
+    /// Die laufende Frage kommt aus dem Overlay und soll ohne Denken beantwortet werden.
+    var asksWithoutThinking = false
     /// Best-effort "Thinking" für Hintergrund-Jobs deaktivieren (siehe sendInvisiblePrompt) –
     /// hilft z.B. bei Qwen3-artigen Modellen, Titel-/Bild-/Zusammenfassungs-Jobs nicht unnötig
     /// lange über einen internen Denkprozess laufen zu lassen.
@@ -589,6 +593,8 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             changedSignal($showMenuBarIcon),
             changedSignal($menuBarClick),
             changedSignal($tuning),
+            changedSignal($overlaySettings),
+            changedSignal($overlayEnabled),
             changedSignal($disableThinkingForBackgroundJobs),
             changedSignal($autoCompactSuggestionsEnabled),
             changedSignal($autoCompactThreshold),
@@ -940,7 +946,7 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
         sendMessage(text: next.text, imageBase64: next.imageBase64)
     }
 
-    func sendMessage(text: String, imageBase64: String? = nil, displayText: String? = nil) {
+    func sendMessage(text: String, imageBase64: String? = nil, displayText: String? = nil, withoutThinking: Bool = false) {
         // YouTube-URL als komplette Nachricht → Transkript als Dokument importieren.
         // Nur wenn der Text nur aus dem Link besteht – Links mitten in Fragen gehen normal raus.
         if imageBase64 == nil, let youTube = Self.youTubeURL(in: text) {
@@ -954,6 +960,7 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
         }
         agentLoop = AgentLoop()
         isUsingFallback = false
+        asksWithoutThinking = withoutThinking
         guard let idx = sessions.firstIndex(where: { $0.id == activeSessionId }) else { return }
         if sessions[idx].messages.isEmpty { sessions[idx].title = String((displayText ?? text).prefix(40)) }
 

@@ -8,6 +8,7 @@ struct VoiceGalleryView: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject var store: SpeechModelStore
     @StateObject private var player = VoiceSamplePlayer()
+    @Environment(\.uiScale) private var scale
 
     private enum Scope: String, CaseIterable { case recommended, all }
     private enum Gender: String, CaseIterable { case any, female, male }
@@ -49,7 +50,7 @@ struct VoiceGalleryView: View {
                     VStack(alignment: .leading, spacing: DS.Space.s) { languagePicker; scopePicker }
                 }
                 if scope == .all { filters }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: DS.Space.s, alignment: .top)], spacing: DS.Space.s) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210 * max(1, scale)), spacing: DS.Space.s, alignment: .top)], spacing: DS.Space.s) {
                     ForEach(visible) { entry in
                         VoiceCard(entry: entry, state: state(entry.voice), isSelected: (chosen ?? selected?.id) == entry.id,
                                   isOnThisMac: isOnThisMac(entry.voice), isPlaying: player.playing == entry.id,
@@ -179,7 +180,7 @@ private struct VoiceCard: View {
         case .notInstalled:
             Label(isOnThisMac ? L("Liegt schon auf diesem Mac") : L("Wird beim Auswählen geladen"),
                   systemImage: isOnThisMac ? "internaldrive" : "arrow.down.circle")
-                .uiFont(size: 10.5).foregroundStyle(isOnThisMac ? DS.Accent.emerald : .secondary).lineLimit(1)
+                .uiFont(size: 10.5).foregroundStyle(isOnThisMac ? DS.Accent.emerald : .secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         case .downloading(let progress, _):
             ProgressView(value: progress).controlSize(.mini)
         case .termsRequired:

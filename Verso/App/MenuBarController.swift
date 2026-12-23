@@ -48,6 +48,9 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSWindowDelegate {
         var screenshotToMainWindow: () -> Void
         var explainSelection: () -> Void
         var hideMainWindow: () -> Void = {}
+        var openOverlay: () -> Void = {}
+        /// Overlay für eine Aufnahme aus dem Weg räumen und danach zurückholen.
+        var hideOverlay: (Bool) -> Void = { _ in }
     }
 
     init(viewModel: ChatViewModel, actions: Actions) {
@@ -111,8 +114,10 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSWindowDelegate {
         hideMini()
         if intoMain { return actions.screenshotToMainWindow() }
         actions.hideMainWindow()
+        actions.hideOverlay(true)
         ScreenshotManager.shared.captureScreenshot { [weak self] image in
             guard let self else { return }
+            self.actions.hideOverlay(false)
             if let image {
                 self.startFreshIfStale()
                 self.input.image = image
@@ -146,6 +151,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSWindowDelegate {
         }
         add(L("Mini-Fenster"), "macwindow.badge.plus", .miniWindow) { [weak self] in self?.showMini() }
         add(L("Bildausschnitt fragen"), "camera.viewfinder", nil) { [weak self] in self?.captureForMini() }
+        if viewModel.overlayEnabled { add(L("Overlay"), "viewfinder", .overlay) { [weak self] in self?.actions.openOverlay() } }
         add(L("Zwischenablage erklären"), "doc.on.clipboard", .explainClipboard) { [weak self] in self?.askAboutClipboard() }
         add(L("Auswahl erklären"), "text.magnifyingglass", .explainSelection) { [weak self] in self?.actions.explainSelection() }
         add(L("Neuer Chat"), "square.and.pencil", nil) { [weak self] in self?.newChat() }
@@ -197,6 +203,9 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSWindowDelegate {
         showMini()
     }
 
+    /// Markierten Text aus einer anderen App im Mini-Fenster erklären.
+    func explain(_ text: String) { ask(L("Erkläre mir kurz und klar:") + "\n\n„\(text)“") }
+
     // MARK: Übersicht
 
     var isOverviewVisible: Bool { overview?.isVisible == true }
@@ -232,6 +241,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSWindowDelegate {
         }
         return .init(
             capture: { [weak self] in self?.captureForMini() },
+            overlay: closing { $0.actions.openOverlay() },
             openMini: closing { $0.showMini() },
             openChat: { [weak self] id in self?.hideOverview(); self?.viewModel.activeSessionId = id; self?.showMini() },
             newChat: closing { $0.newChat() },

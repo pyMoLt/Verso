@@ -826,7 +826,7 @@ extension ChatViewModel {
                     result.append(EndpointManager.userImageMessage(text: "[Screenshot #\(number), erneut abgerufen]",
                                                                    base64: b64, provider: provider))
                 }
-                // Eigene Grafiken und gelesene Bilder: nur in der laufenden Runde (siehe releaseModelImages).
+                // Eigene Grafiken und gelesene Bilder: bis neue kommen (siehe releaseModelImages).
                 for tc in normalizedCalls {
                     for id in tc.modelImages ?? [] {
                         guard let b64 = Self.modelImageBase64(id) else { continue }

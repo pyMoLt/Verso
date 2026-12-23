@@ -268,7 +268,7 @@ nonisolated enum HTMLArtifactRuntime {
 
     /// Zur Anzeige: lokale Bibliotheken einsetzen und härten.
     static func renderable(_ html: String, allowedHosts: [String]) -> String {
-        hardened(HTMLLibraries.rewrite(documentOnly(html)).html, allowedHosts: allowedHosts)
+        hardened(withFormulas(HTMLLibraries.rewrite(documentOnly(html)).html), allowedHosts: allowedHosts)
     }
 
     /// Schreibt ein Modell Code um die Seite (`html = """<!DOCTYPE html>…</html>"""`), bleibt nur die Seite übrig.
@@ -277,6 +277,19 @@ nonisolated enum HTMLArtifactRuntime {
               let end = html.range(of: "</html>", options: [.backwards, .caseInsensitive])?.upperBound, start < end else { return html }
         // Kommentare oder Skripte außerhalb der Seite bleiben.
         return html[..<start].contains("<") || html[end...].contains("<") ? html : String(html[start..<end])
+    }
+
+    /// Modelle schreiben Formeln wie im Chat ($V_{rest}$) auch in HTML, binden KaTeX aber nicht ein: dann tut es Verso.
+    static func withFormulas(_ html: String) -> String {
+        guard html.range(of: "katex", options: .caseInsensitive) == nil, html.range(of: "mathjax", options: .caseInsensitive) == nil,
+              html.range(of: #"\$(?!\{)[^$\n<>]*[\\_^][^$\n<>]*\$"#, options: .regularExpression) != nil else { return html }
+        let lib = "\(HTMLLibraries.scheme)://lib/"
+        let block = """
+        <link rel="stylesheet" href="\(lib)css/katex.min.css"><script src="\(lib)katex.min.js"></script><script src="\(lib)auto-render.min.js"></script>
+        <script>try { renderMathInElement(document.body, { throwOnError: false, delimiters: [{left: '$$', right: '$$', display: true}, {left: '\\\\(', right: '\\\\)', display: false}, {left: '$', right: '$', display: false}] }); } catch (e) {}</script>
+        """
+        guard let end = html.range(of: "</body>", options: [.caseInsensitive, .backwards]) else { return html + block }
+        return html.replacingCharacters(in: end.lowerBound..<end.lowerBound, with: block)
     }
 
     // MARK: Auto-Korrektur

@@ -25,7 +25,7 @@ struct HTMLArtifactView: View {
     /// Breite der Ausgabe im Chat – das Zusatzfenster öffnet in derselben Breite.
     @State private var inlineWidth: CGFloat = 720
 
-    private static let maxInlineHeight: CGFloat = 720
+    private static let maxInlineHeight: CGFloat = 900
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

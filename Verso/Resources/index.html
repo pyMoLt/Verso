@@ -639,6 +639,22 @@ function fitFormula(box) {
   box.style.fontSize = (Math.max(0.65, box.clientWidth / box.scrollWidth * 0.98) * 100).toFixed(0) + '%';
 }
 
+// „K⁺-Kanäle“ und „mV).“ nicht direkt hinter der Formel umbrechen.
+function glueFormulas(block) {
+  Array.prototype.forEach.call(block.querySelectorAll('.katex'), function(formula) {
+    if (formula.closest('.katex-display')) { return; }
+    var box = formula.parentNode.childNodes.length === 1 && formula.parentNode.tagName === 'SPAN' ? formula.parentNode : formula;
+    var next = box.nextSibling, found = next && next.nodeType === 3 && /^[-\u2010\u2011\u2013,.;:!?)\]\u201c\u201d\u2019'"][^\s]{0,24}/.exec(next.data);
+    if (!found) { return; }
+    var glue = document.createElement('span');
+    glue.style.whiteSpace = 'nowrap';
+    box.parentNode.insertBefore(glue, box);
+    glue.appendChild(box);
+    glue.appendChild(document.createTextNode(found[0]));
+    next.data = next.data.slice(found[0].length);
+  });
+}
+
 function fitBlocks(blocks) {
   if (document.documentElement.classList.contains('print')) { return; }
   blocks.forEach(function(block) {
@@ -865,7 +881,8 @@ function updateContent(content, fontScale) {
   ensureLibs(content, fontScale);
 
   if (typeof fontScale === 'number' && fontScale > 0) {
-    document.documentElement.style.fontSize = (14 * fontScale) + 'px';
+    // Auch am body: Er hat im Stil eine eigene feste Größe und erbte die Skalierung sonst nicht.
+    document.documentElement.style.fontSize = document.body.style.fontSize = (14 * fontScale) + 'px';
   }
 
   // 1. Markdown → HTML. Formeln vorher schützen: Sonst liest Markdown die Unterstriche in
@@ -897,6 +914,7 @@ function updateContent(content, fontScale) {
           output: 'html'
         });
       } catch(e) {}
+      glueFormulas(block);
     });
   }
 
