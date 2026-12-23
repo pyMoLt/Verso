@@ -1,6 +1,60 @@
 # Changelog
 
-All notable LernAssist changes. The app version is set in the Xcode project.
+All notable changes to Verso. Up to version 4 the app was called LernAssist.
+
+## 5.0.0
+
+A new name, a new structure around topics, and a model that works with files on its own.
+
+### New name
+
+- LernAssist is now **Verso**. On the first launch your data is copied from `~/Library/Application Support/LernAssist/` to `~/Library/Application Support/Verso/`, together with your settings and Keychain entries. The old folder stays untouched.
+- New app icon: a turned-over glass card in front of a paper card.
+
+### Topics and learning
+
+- **Topics** on two levels instead of subject badges. New chats are assigned automatically. Each topic has a page with subtopics, cards, weak spots, study plan, mock exam and glossary, and can be archived together with its cards.
+- **Learning area** with today's cards, a card browser, the mistake log and statistics. Cards belong to topics, with daily limits, cloze cards and mixed review.
+- **Study plans** from your chats, documents and cards, with an optional pre-test and reminders.
+- **Mock exams** with a timer and grading, **Explain it back** with feedback, and a **glossary** that fills itself.
+- **Anki export** as `.apkg` with images and occlusions, or as text.
+
+### Working with models
+
+- **Answer modes**: *Agentic* (default), *Guided* for small models and *Text only*, in general and per model. *Check model* suggests one.
+- **A workspace per chat**: the model writes, edits, reads and runs files, and sees its own charts if it supports images. Files survive between questions and restarts.
+- Charts and interactive pages appear inside the answer, where the model refers to them.
+- The model can ask back with a card. *Answer now* stops tool work, *Continue* completes cut-off answers.
+- Attachments and downloads are checked by content: file type, macros, active PDF content and hidden instructions.
+- **MCP servers** over stdio and HTTP, with secrets in the Keychain.
+- Models answer in the language of your question.
+- Web pages are read the way Safari shows them, including pages that load their text later. Stack Overflow is read through its official API. If the search engines behind SearXNG do not respond, Verso says so.
+
+### Speech, on your Mac
+
+- **Read aloud** in German, English, Italian, Spanish and French with sentence and word highlighting. A gallery lets you try the voices of Phonon, Supertonic, Pocket TTS, Kokoro and macOS.
+- **Transcription** with Parakeet, Nemotron or Apple's recognizer: dictate into the input field, or attach an audio or video file.
+
+### Input and window
+
+- Photos and scans from your iPhone or iPad, and text recognition for scanned pages and for models without image input.
+- **Overview in the menu bar** and a mini window with the full chat. An action bar for selected text.
+- Settings, archive and trash open in the main window. A nine-step setup, searchable settings, text size for the whole app, and shortcuts you can change or turn off.
+
+### Changed
+
+- All secrets live in one Keychain entry that is read once per launch.
+- Python scripts can no longer read or write shared folders such as `/tmp`.
+- Error messages appear only in the language of the app.
+- Writing an answer needs far less processing power: finished paragraphs are no longer rebuilt.
+
+### Fixed
+
+- Chemical equations keep their charges (`NAD+`, `Ca2+`). Wide tables and formulas fit narrow windows.
+- Models on oMLX are recognised as able to see images.
+- Interactive pages without their own colours are readable in dark mode.
+- Python files are no longer deleted before every run.
+- PDF export wraps wide tables and long code lines instead of cutting them off.
 
 ## 4.0.0
 

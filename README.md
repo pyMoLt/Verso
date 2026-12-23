@@ -1,16 +1,16 @@
 <p align="center">
-  <img src=".github/assets/icon.png" width="128" height="128" alt="LernAssist icon">
+  <img src=".github/assets/icon.png" width="128" height="128" alt="Verso icon">
 </p>
 
-<h1 align="center">LernAssist</h1>
+<h1 align="center">Verso</h1>
 
 <p align="center">
-  <strong>Local AI study, research and coding assistant for macOS.</strong><br>
-  Screen capture · FSRS-5 spaced repetition · Python sandbox · local web research · interactive visualizations
+  <strong>Your local AI study partner for macOS.</strong><br>
+  <sub>formerly LernAssist</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/pyMoLt/LernAssist/releases/latest"><img src="https://img.shields.io/github/v/release/pyMoLt/LernAssist?label=download&color=6c5ce7" alt="Latest release"></a>
+  <a href="https://github.com/pyMoLt/Verso/releases/latest"><img src="https://img.shields.io/github/v/release/pyMoLt/Verso?label=download&color=6c5ce7" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-555" alt="macOS 26+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-only-555" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/Swift-6-f05138" alt="Swift 6">
@@ -18,124 +18,151 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/overview.jpg" width="860" alt="LernAssist main window">
+  <img src=".github/assets/overview.webp" width="860" alt="A chat in Verso with an interactive chart of a damped oscillation">
 </p>
 
-Press a shortcut (`⌃⇧L`), select a slide, formula, diagram or code snippet on your screen, and explore it in an interactive study chat. LernAssist connects to local or self-hosted language model servers (**oMLX**, **LM Studio**, **Ollama** or **Apple MLX**) and pairs streaming explanations with FSRS-5 spaced repetition, an isolated Python coding sandbox, multi-source web research and live interactive visualizations.
+You are stuck on a slide, a formula or a diagram. Press `⌃⇧L`, drag a box around it and ask. Verso explains it, draws the chart, quizzes you on it and turns what you missed into flashcards that come back at the right time.
 
-## Features
+It talks to a language model **you** run: on your own Mac or on another machine in your network. Reading aloud and transcription happen on your Mac as well. There is no account, no subscription and no telemetry.
 
-**Interactive Study Chat & Didactic Modes**
-- **Transparent streaming telemetry**: separates prompt processing (prefill speed, TTFT, KV-cache hit rate) from token generation (decode tok/s) with a live 5 Hz sparkline in the header.
-- **Collapsible work steps**: reasoning tokens (`<think>`) and tool calls fold into a compact progress timeline while answers stream.
-- **Didactic study modes**: *Detailed*, *Compact*, *Exam*, *Beginner*, *Tutor (Socratic)*, *Examples* and custom system prompts tailored to computer science, mathematics, physics, engineering and natural sciences.
-- **Automatic titles & subject badges**: each session is tagged with a concise title and subject badge (*Algorithms*, *Linear Algebra*, *Physics*, *Systems* …) for one-click filtering in the sidebar.
+> **You know this app as LernAssist?** Verso is the same project under a new name. On the first launch it copies your chats, cards and settings. Your old data folder stays where it is.
 
-**FSRS-5 Flashcards & Quiz Training**
-- **FSRS-5 scheduler**: modern Free Spaced Repetition Scheduler with configurable target retention (80 %–97 %, default 90 %) and keyboard-driven review (`Space` to reveal, `1`–`4` to rate).
-- **One-click card extraction**: condense any explanation or completed quiz question into 1–3 study flashcards with instant undo.
-- **Interactive quiz cards & mistake log**: answer multiple-choice or free-text cards directly in chat; missed questions and forgotten cards are logged automatically so you can launch targeted error training with one click.
+## What it does
 
-**Slash Commands & Study Sheet Export**
-- `/quiz [count] [difficulty] [topic]`: generate interactive quiz rounds with a final score breakdown.
-- `/case [topic]` (`/fall`): step-by-step interactive problem sets and case studies adapted to the active subject.
-- `/summary [topic]`: structured study sheets with key takeaways, glossary tables, Mermaid diagrams and review questions.
-- **A4 PDF & Markdown export**: export any answer or study sheet as a print-ready A4 PDF (including rendered KaTeX formulas and Mermaid diagrams) or Markdown file.
+### Ask about anything on your screen
 
-**Local Python Sandbox & Interactive Visualizations**
-- **Isolated Python execution**: runs generated code locally via `uv` (`numpy`, `scipy`, `sympy`, `matplotlib`, `pandas`) and embeds high-resolution plots directly in the answer via collision-free `[B#]` references.
-- **Interactive HTML artifacts**: renders live simulations and charts using locally bundled libraries (Chart.js, D3, Three.js, Plotly, ECharts, Cytoscape, Leaflet, P5.js) with full-screen and detached zoomable windows.
-- **Automatic output repair**: fixes malformed LaTeX math, Mermaid diagrams, Markdown tables, tool JSON and common Python syntax errors before rendering, plus a one-click **Repair** button when a diagram or script still fails.
+Take a screenshot, drop in a PDF, a Word file or a spreadsheet, or scan a page with your iPhone. Verso answers in the language of your question and at the level you choose: *Beginner*, *Detailed*, *Exam*, *Compact*, *Visual*, or with questions of its own in *Socratic* and *Tutor*.
 
-**Multi-Source Web Research**
-- Queries **SearXNG** (with multi-server catalog and Bearer/Basic/header authentication), **Wikipedia**, **arXiv**, **PubMed** and **Stack Exchange** (plus optional Exa / Brave Search fallbacks), extracts full-page passages, reranks them via local oMLX `/v1/rerank` and cites sources inline (`[W1]`, `[W2]`).
-- Built-in source health management with per-source time budgets (30 s default), automatic rate-limit cooldowns and per-phase timing breakdowns.
-
-**Per-Model Controls & Flow Design**
-- **Models tab**: configure thinking mode, reasoning effort, thinking budget, preserve-thinking, streaming, vision fallback, sampling parameters and custom `chat_template_kwargs` per model (with built-in presets for Qwen 3.5/3.6, Qwen 3.8 and Sage-A1.5).
-- **Flow UI**: bilingual interface (English and German), light/dark/system themes, accent colors, adjustable glass strength, color fields, text scaling and instant search across all settings.
+If a picture helps, the model writes the code for it, runs it in a sandbox on your Mac and puts the chart or an interactive page right into the answer. You can ask it to change the chart, analyse a CSV file or write you a PDF.
 
 <p align="center">
-  <img src=".github/assets/flashcards.jpg" width="420" alt="FSRS-5 flashcards and quiz training">
-  <img src=".github/assets/sandbox.jpg" width="420" alt="Python coding sandbox and web research">
+  <img src=".github/assets/chart.webp" width="420" alt="A chart of enzyme kinetics with a short explanation">
+  <img src=".github/assets/quiz.webp" width="420" alt="Interactive quiz cards in the chat">
 </p>
+
+### Keep what you learn
+
+Chats sort themselves into **topics**. Each topic has a page with its cards, weak spots, study plan, glossary and mock exam.
+
+- **Flashcards** from any answer with one click, scheduled with FSRS-5, including cloze and image cards. Export to Anki whenever you like.
+- **Quizzes** in the chat. Wrong answers go to a mistake log you can practise from.
+- **Study plans** up to your exam date, built from your chats and documents.
+- **Mock exams** with a timer, grading and feedback.
+- **Explain it back**: you explain a term in your own words, Verso tells you what is missing.
+
 <p align="center">
-  <img src=".github/assets/models.jpg" width="420" alt="Per-model settings">
-  <img src=".github/assets/appearance.jpg" width="420" alt="Appearance and Flow design settings">
+  <img src=".github/assets/topic.webp" width="420" alt="Topic page with study plan, cards, weak spots and mock exam">
+  <img src=".github/assets/review.webp" width="420" alt="Reviewing a flashcard">
 </p>
 
-## Backends and Tools
+### Listen and dictate
 
-LernAssist works on a single Mac or across a two-Mac setup (for example a laptop connected over LAN or Tailscale to a desktop Mac running large models).
+Read aloud works in German, English, Italian, Spanish and French, with the current sentence and word highlighted. Try the voices in the gallery and download the ones you like. Dictate your questions, or drop in a lecture recording and get a transcript with key points.
 
-| Component | Runtime / Protocol | Purpose |
-|---|---|---|
-| **oMLX** *(recommended)* | Apple Silicon MLX (`:8072`) | Chat, vision, thinking budgets, model management & `/v1/rerank` |
-| **LM Studio** | OpenAI `/v1` or Native `/api/v0` (`:1234`) | Local GGUF / MLX models with server-side tok/s telemetry |
-| **Ollama** | Native NDJSON `/api/chat` (`:11434`) | Local model serving with exact eval timings |
-| **OpenAI-compatible** | `POST /v1/chat/completions` | `llama.cpp`, `mlx-lm`, vLLM or custom endpoints |
-| **Python Sandbox** | Local `uv` virtual environment | Numerical computing, symbolic math and inline `matplotlib` plots |
-| **Research Pipeline** | SearXNG · Wikipedia · arXiv · PubMed · Stack Exchange | Cited web & literature search with SSRF protection |
+<p align="center">
+  <img src=".github/assets/learning.webp" width="420" alt="Learning area with today’s cards">
+  <img src=".github/assets/light.webp" width="420" alt="Topic page in light mode">
+</p>
+
+### Look things up
+
+If you allow it, the model searches Wikipedia, PubMed, arXiv, Stack Exchange and your own SearXNG server, reads the pages and cites its sources. Each source can be turned off.
+
+### Works with small models too
+
+Large models work on their own: they plan, write files, run code and check the result. That is the **agentic** mode. For models of about 4 to 9 billion parameters there is a **guided** mode, in which Verso takes over the steps and asks the model for one thing at a time. **Text only** keeps it to plain explanations. You choose the mode in general and per model.
+
+<details>
+<summary><strong>More details</strong></summary>
+
+<br>
+
+- **Commands**: `/quiz`, `/case`, `/summary`, `/plan`, `/chart`, `/search`, `/verify` and more. Type `/` to see them all.
+- **Menu bar**: an overview with your recent chats and due cards, and a mini window with the full chat.
+- **Files per chat**: whatever the model creates stays with the chat and can be opened, saved, or turned into cards or a study plan.
+- **MCP servers** over stdio or HTTP connect your own tools.
+- **Per-model settings**: thinking, sampling, context size, image input and template options, with presets for common model families.
+- **Automatic repair** of broken formulas, diagrams, tables and tool calls, which helps with smaller models.
+- **Speed display** with prompt processing, tokens per second and context use.
+- **English and German** interface, light and dark, with adjustable colours, glass and text size.
+
+</details>
+
+## What you need
+
+- A Mac with Apple Silicon and macOS 26 or newer.
+- A model server. Verso works with:
+
+| Server | Good to know |
+|---|---|
+| [**oMLX**](https://github.com/jundot/omlx) *(recommended)* | Fast on Apple Silicon, supports images, thinking budgets and reranking |
+| **LM Studio** | Easy to set up, Verso can load and unload models |
+| **Ollama** | Uses its native interface |
+| **Any OpenAI-compatible server** | For example `llama.cpp`, `mlx-lm` or vLLM |
+
+A model with image input helps with screenshots. Without one, Verso recognizes the text in the picture on your Mac and sends that.
 
 ## Install
 
-1. Download `LernAssist-<version>-macos-arm64.zip` from [Releases](https://github.com/pyMoLt/LernAssist/releases/latest), unzip it and move **Lernassist.app** to `/Applications`.
-2. The app is **ad-hoc signed** and not notarized by Apple, so macOS Gatekeeper blocks the first launch. Either remove the quarantine attribute in Terminal:
+1. Download the DMG or ZIP from [Releases](https://github.com/pyMoLt/Verso/releases/latest) and move **Verso** to your Applications folder.
+2. The app is signed locally and not notarized by Apple, so macOS blocks the first launch. Open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or run this in Terminal:
    ```bash
-   xattr -dr com.apple.quarantine /Applications/Lernassist.app
+   xattr -dr com.apple.quarantine /Applications/Verso.app
    ```
-   or try to open the app once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-3. Follow the 5-step **Setup Assistant** on first launch to connect your local or remote model server and grant **Screen Recording** (for `⌃⇧L` region capture) and **Accessibility** (for global shortcuts).
-
-Requirements: a Mac with Apple Silicon and macOS 26 or newer.
+3. The setup assistant connects your model server and shows which permissions are useful. You can skip every step and come back later.
 
 ## Privacy
 
 | What | Where it goes |
 |---|---|
-| Chats, screenshots, flashcards, mistake log and settings | Stored locally in `~/Library/Application Support/Lernassist/` |
-| API keys and search server credentials | Stored in the macOS Keychain (`com.pymolt.LernAssist.apiKeys`) |
-| Python sandbox scripts and generated plots | Executed locally in an isolated workspace with configurable network/download limits |
-| Network | Only to your configured LLM endpoint and the search sources you explicitly enable |
-
-LernAssist has no user accounts, no cloud sync, no analytics and no telemetry.
+| Chats, topics, cards, screenshots, settings | `~/Library/Application Support/Verso/` on your Mac |
+| Passwords and API keys | The macOS Keychain |
+| Your questions and attachments | Only to the model server you set up |
+| Web research | Only to the sources you have turned on |
+| Voice and speech models | Downloaded from Hugging Face when you choose them, then used offline |
+| Microphone | Only while you dictate. The audio is turned into text on your Mac and not stored |
+| Python code from the model | Runs in a sandbox without access to your personal files |
 
 ## Build from source
 
-You need full Xcode 26 or newer on macOS 26+ (Apple Silicon).
+You need Xcode 26 or newer.
 
 ```bash
-# Run unit tests
-xcodebuild test -project Lernassist.xcodeproj \
-  -scheme Lernassist \
-  -only-testing:LernassistTests \
+# Run the unit tests
+xcodebuild test -project Verso.xcodeproj -scheme Verso \
+  -only-testing:VersoTests \
   -destination 'platform=macOS,arch=arm64' \
   CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" CODE_SIGN_STYLE=Manual
 
-# Build ad-hoc signed Release app and package ../releases/LernAssist-4.0.0-macos-arm64.zip
-scripts/build-dist.sh
+# Build the release ZIP and DMG, or install the app on this Mac
+scripts/build-dist.sh --release
+scripts/build-dist.sh --install
 ```
 
 | Folder | Contents |
 |---|---|
-| `Lernassist/` | SwiftUI/AppKit app source: views, view models, FSRS-5 scheduler, research pipeline, Python sandbox, bundled JS/HTML renderers |
-| `LernassistTests/` | Unit, localization, auto-repair, research pipeline and UI snapshot tests |
-| `LernassistUITests/` | UI automation tests |
-| `tools/` | Localization (`translations-en.json` → `EnglishStrings.swift`) and settings search index generators |
-| `design/` | Layered vector app icon sources (`.svg` and 1024 px preview) |
-| `scripts/` | Release packaging (`build-dist.sh`) and icon asset generator (`make_icons.sh`) |
+| `Verso/` | The app |
+| `VersoTests/`, `VersoUITests/` | Tests |
+| `Helpers/` | Prebuilt converter for Phonon voices |
+| `tools/` | Generators for translations and the settings search |
+| `design/`, `scripts/` | App icon and packaging |
 
 ## Versions
 
 | Version | Highlights |
 |---|---|
-| **4.0** | Flow design, bilingual UI (EN/DE), per-model settings & presets, interactive HTML simulations, automatic output repair, SearXNG server catalog, connection watcher, settings search |
-| **3.0** | FSRS-5 spaced repetition, flashcards & mistake-training panel, `/quiz`, `/case` and `/summary` slash commands, A4 PDF/Markdown export, AI subject tags, Setup Assistant |
-| **2.0** | Flow DS 2.0 surface hierarchy, live prefill/decode telemetry & sparkline, local Python `uv` sandbox, SearXNG research pipeline, collapsible work steps, archive browser |
-| **1.0** | Initial release with global `⌃⇧L` screenshot capture, streaming chat (oMLX, LM Studio, Ollama), KaTeX + Mermaid rendering and study modes |
+| **5.0** | New name, topics, learning area, study plans, mock exams, files and tools per chat, guided mode for small models, reading aloud and transcription, MCP servers |
+| **4.0** | New design, English and German, settings per model, interactive simulations, automatic repair |
+| **3.0** | FSRS-5 flashcards, mistake log, slash commands, PDF export |
+| **2.0** | Python sandbox, web research, live speed display, archive |
+| **1.0** | Screenshots, streaming chat, formulas and diagrams |
 
-See the [changelog](CHANGELOG.md) for details.
+Every version has its own branch. The [changelog](CHANGELOG.md) has the details.
 
 ## Credits and license
 
-LernAssist is released under the [MIT License](LICENSE). It bundles open-source web rendering libraries ([markdown-it](https://github.com/markdown-it/markdown-it), [KaTeX](https://katex.org), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org), [Chart.js](https://www.chartjs.org), [D3.js](https://d3js.org), [Three.js](https://threejs.org), [Plotly](https://plotly.com/javascript/), [ECharts](https://echarts.apache.org), [Cytoscape.js](https://js.cytoscape.org) and [Leaflet](https://leafletjs.com)) under their respective MIT/BSD/Apache-2.0 licenses for offline rendering.
+Verso is released under the [MIT License](LICENSE).
+
+Speech on the Mac uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0) and [xn-ptts](https://github.com/gradium-ai/xn-ptts) (MIT or Apache-2.0). Voice and speech models are downloaded separately under their own licenses: Supertonic 3 (OpenRAIL-M), Phonon 31m and Kokoro (Apache-2.0), Pocket TTS and Parakeet v3 (CC-BY-4.0), Phonon 40m (private use, see its terms on Hugging Face).
+
+Formulas, diagrams and charts are drawn with [markdown-it](https://github.com/markdown-it/markdown-it), [KaTeX](https://katex.org), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org), [Chart.js](https://www.chartjs.org), [D3.js](https://d3js.org), [Three.js](https://threejs.org), [Plotly](https://plotly.com/javascript/), [ECharts](https://echarts.apache.org), [Cytoscape.js](https://js.cytoscape.org) and [Leaflet](https://leafletjs.com), all bundled so they work offline.

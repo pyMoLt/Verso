@@ -1,0 +1,193 @@
+import SwiftUI
+
+// MARK: - Stimmen-Galerie
+
+/// Alle Stimmen einer Sprache, auch solche, deren Modell noch nicht geladen ist: anhören, auswählen,
+/// fehlende Modelle direkt laden.
+struct VoiceGalleryView: View {
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var store: SpeechModelStore
+    @StateObject private var player = VoiceSamplePlayer()
+
+    private enum Scope: String, CaseIterable { case recommended, all }
+    private enum Gender: String, CaseIterable { case any, female, male }
+
+    @State private var language: SpeechLanguage = Loc.current == .english ? .en : .de
+    @State private var scope: Scope = .recommended
+    @State private var engine: SpeechEngineID?
+    @State private var gender: Gender = .any
+    @State private var onlyReady = false
+    @State private var query = ""
+    @State private var entries: [VoiceEntry] = []
+
+    private var selected: SpeechVoice? { SpeechEngineHost.shared.voice(for: language, settings: viewModel.readAloudSettings) }
+    /// Ausdrücklich gewählte Stimme, auch wenn ihr Modell noch lädt.
+    private var chosen: String? { viewModel.readAloudSettings.voices[language.rawValue] }
+
+    private var visible: [VoiceEntry] {
+        guard scope == .all else {
+            // Die gewählte Stimme steht immer mit in der kurzen Liste.
+            let current = chosen ?? selected?.id
+            return entries.filter { $0.isRecommended || $0.id == current }
+        }
+        let words = query.lowercased().split(separator: " ")
+        return entries.filter { entry in
+            let voice = entry.voice
+            let text = "\(voice.displayName) \(voice.engine.title) \(entry.note)".lowercased()
+            return (engine == nil || voice.engine == engine)
+                && (gender == .any || voice.isFemale == (gender == .female))
+                && (!onlyReady || VoiceSamplePlayer.isReady(voice))
+                && words.allSatisfy { text.contains($0) }
+        }
+    }
+
+    var body: some View {
+        settingsSection(icon: "person.wave.2.fill", title: L("Stimmen"), tint: DS.Accent.indigo) {
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                ViewThatFits(in: .horizontal) {
+                    HStack { languagePicker; Spacer(minLength: DS.Space.s); scopePicker }
+                    VStack(alignment: .leading, spacing: DS.Space.s) { languagePicker; scopePicker }
+                }
+                if scope == .all { filters }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: DS.Space.s, alignment: .top)], spacing: DS.Space.s) {
+                    ForEach(visible) { entry in
+                        VoiceCard(entry: entry, state: state(entry.voice), isSelected: (chosen ?? selected?.id) == entry.id,
+                                  isOnThisMac: isOnThisMac(entry.voice), isPlaying: player.playing == entry.id,
+                                  canPlay: VoiceSamplePlayer.canPlay(entry.voice),
+                                  play: { player.toggle(entry.voice) }, choose: { choose(entry.voice) })
+                    }
+                }
+                if visible.isEmpty {
+                    Text(L("Keine Stimme passt zu den Filtern.")).uiFont(.callout).foregroundStyle(.secondary)
+                }
+                if let message = player.errorMessage {
+                    Label(message, systemImage: "exclamationmark.triangle.fill").uiFont(.caption).foregroundStyle(DS.Accent.rose)
+                }
+                Text(scope == .recommended
+                     ? L("Tippe auf eine Karte, um sie für \(language.title) zu nehmen. Fehlt das Modell, lädt Verso es gleich mit.")
+                     : L("\(visible.count) von \(entries.count) Stimmen für \(language.title)"))
+                    .uiFont(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: language) { entries = VoiceCatalog.entries(language) }
+        .onDisappear { player.stop() }
+    }
+
+    private var languagePicker: some View {
+        PillPicker(options: SpeechLanguage.allCases, selection: $language, label: \.title, compact: true).fixedSize()
+    }
+
+    private var scopePicker: some View {
+        PillPicker(options: Scope.allCases, selection: $scope, label: { $0 == .recommended ? L("Empfohlen") : L("Alle Stimmen") }, compact: true).fixedSize()
+    }
+
+    private var filters: some View {
+        HStack(spacing: DS.Space.s) {
+            Picker(L("Modell"), selection: $engine) {
+                Text(L("Alle Modelle")).tag(SpeechEngineID?.none)
+                ForEach(SpeechEngineID.allCases.filter { id in entries.contains { $0.voice.engine == id } }) { Text($0.title).tag(SpeechEngineID?.some($0)) }
+            }
+            Picker(L("Stimme"), selection: $gender) {
+                Text(L("Alle")).tag(Gender.any)
+                Text(L("Weiblich")).tag(Gender.female)
+                Text(L("Männlich")).tag(Gender.male)
+            }
+            Toggle(L("Nur geladene"), isOn: $onlyReady).toggleStyle(.checkbox)
+            Spacer(minLength: 0)
+            TextField(L("Suchen"), text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 140)
+        }
+        .labelsHidden()
+        .smallControl()
+    }
+
+    private func pack(_ voice: SpeechVoice) -> (SpeechModelID, SpeechLanguage?)? {
+        VoiceCatalog.model(voice.engine).map { ($0, $0.installsPerLanguage ? voice.language : nil) }
+    }
+
+    private func state(_ voice: SpeechVoice) -> SpeechModelState {
+        pack(voice).map { store.state($0.0, language: $0.1) } ?? .ready
+    }
+
+    private func isOnThisMac(_ voice: SpeechVoice) -> Bool {
+        pack(voice).map { store.isOnThisMac($0.0, language: $0.1) } ?? false
+    }
+
+    private func choose(_ voice: SpeechVoice) {
+        viewModel.readAloudSettings.voices[voice.language.rawValue] = voice.id
+        guard let (model, language) = pack(voice) else { return }
+        switch store.state(model, language: language) {
+        case .ready, .downloading: break
+        case .termsRequired(let repo): NSWorkspace.shared.open(HuggingFaceAccount.modelPageURL(repo)); store.install(model, language: language)
+        default: store.install(model, language: language)
+        }
+    }
+}
+
+private struct VoiceCard: View {
+    let entry: VoiceEntry
+    let state: SpeechModelState
+    let isSelected: Bool
+    let isOnThisMac: Bool
+    let isPlaying: Bool
+    let canPlay: Bool
+    let play: () -> Void
+    let choose: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Space.s) {
+            Button(action: play) {
+                Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle.fill")
+                    .uiFont(size: 24)
+                    .foregroundStyle(canPlay ? DS.Ink.accent : Color.secondary.opacity(0.35))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canPlay)
+            .help(canPlay ? L("Hörprobe") : L("Hörprobe erst nach dem Laden"))
+            .accessibilityLabel(L("Hörprobe \(entry.voice.displayName)"))
+
+            Button(action: choose) {
+                HStack(spacing: DS.Space.s) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.voice.displayName).uiFont(size: 13, weight: .semibold, design: .rounded).lineLimit(1)
+                        Text(details).uiFont(size: 11).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        status
+                    }
+                    Spacer(minLength: 0)
+                    if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(DS.Ink.accent) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("\(entry.voice.displayName), \(details)"))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isSelected ? DS.Accent.brand.opacity(0.12) : DS.Surface.chip))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isSelected ? DS.Accent.brand.opacity(0.6) : .clear, lineWidth: 1.5))
+    }
+
+    private var details: String {
+        [entry.voice.engine.title, entry.voice.isFemale.map { $0 ? L("weiblich") : L("männlich") }, entry.note.isEmpty ? nil : entry.note]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var status: some View {
+        switch state {
+        case .ready:
+            EmptyView()
+        case .notInstalled:
+            Label(isOnThisMac ? L("Liegt schon auf diesem Mac") : L("Wird beim Auswählen geladen"),
+                  systemImage: isOnThisMac ? "internaldrive" : "arrow.down.circle")
+                .uiFont(size: 10.5).foregroundStyle(isOnThisMac ? DS.Accent.emerald : .secondary).lineLimit(1)
+        case .downloading(let progress, _):
+            ProgressView(value: progress).controlSize(.mini)
+        case .termsRequired:
+            Text(L("Bedingungen auf Hugging Face annehmen")).uiFont(size: 10.5).foregroundStyle(DS.Accent.amber).lineLimit(1)
+        case .noToken:
+            Text(L("Hugging-Face-Token nötig (unten)")).uiFont(size: 10.5).foregroundStyle(DS.Accent.amber).lineLimit(1)
+        case .failed(let message):
+            Text(message).uiFont(size: 10.5).foregroundStyle(DS.Accent.rose).lineLimit(1).help(message)
+        }
+    }
+}

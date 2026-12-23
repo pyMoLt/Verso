@@ -1,11 +1,11 @@
-"""Erzeugt Lernassist/Views/Settings/SettingsSearchIndex.swift: alle Einstellungen (Zeilen, Abschnitte,
+"""Erzeugt Verso/Views/Settings/SettingsSearchIndex.swift: alle Einstellungen (Zeilen, Abschnitte,
 Feldnamen) mit Reiter und ggf. aufklappbarem Abschnitt – Grundlage der Suche in den Einstellungen.
 
     python3 tools/settings-search/generate_index.py
 """
 import os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
-app = os.path.join(here, '..', '..', 'Lernassist')
+app = os.path.join(here, '..', '..', 'Verso')
 sys.path.insert(0, os.path.join(here, '..', 'localization'))
 from wrap import scan_literal
 from extract import key_of
@@ -13,8 +13,8 @@ from extract import key_of
 TABS = {
     'EndpointsTabView': 'endpoints', 'ModelTabView': 'model', 'ModelsTabView': 'models',
     'LearningModeTabView': 'learning', 'SearchTabView': 'search', 'ToolsTabView': 'tools',
-    'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'advanced',
-    'AppearanceTabView': 'appearance',
+    'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'data', 'WorkspaceStorageSection': 'data', 'DataSettingsView': 'data', 'AnswerModeSection': 'model',
+    'AppearanceTabView': 'appearance', 'FeaturesTabView': 'features', 'MCPServersView': 'mcp', 'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription',
 }
 
 def block_end(s, start):

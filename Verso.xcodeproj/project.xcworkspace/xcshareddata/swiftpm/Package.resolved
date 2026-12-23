@@ -1,0 +1,24 @@
+{
+  "originHash" : "5446a747d668761ff3e74f5e58f77886d542b2efbcc509dbc9266f5ddae1f678",
+  "pins" : [
+    {
+      "identity" : "fluidaudio",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FluidInference/FluidAudio",
+      "state" : {
+        "revision" : "a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb",
+        "version" : "0.18.7"
+      }
+    },
+    {
+      "identity" : "xn-ptts",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gradium-ai/xn-ptts",
+      "state" : {
+        "revision" : "cdb528cd7569514fbd77830bce31f6fe2233bb68",
+        "version" : "0.9.0"
+      }
+    }
+  ],
+  "version" : 3
+}

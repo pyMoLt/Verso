@@ -1,11 +1,11 @@
-"""Erzeugt Lernassist/Localization/EnglishStrings.swift aus translations-en.json und meldet
+"""Erzeugt Verso/Localization/EnglishStrings.swift aus translations-en.json und meldet
 Oberflächentexte im Code, für die noch eine Übersetzung fehlt.
 
     python3 tools/localization/generate.py
 """
 import json, os, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__))
-app = os.path.join(here, '..', '..', 'Lernassist')
+app = os.path.join(here, '..', '..', 'Verso')
 table = json.load(open(os.path.join(here, 'translations-en.json')))
 tmp = os.path.join(here, '.keys.json')
 subprocess.run([sys.executable, '-I', os.path.join(here, 'extract.py'), app, tmp], check=True, capture_output=True)

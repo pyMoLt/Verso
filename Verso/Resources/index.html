@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- KaTeX für Mathe-Formeln (lokal) -->
+<link rel="stylesheet" href="katex.min.css">
+<!-- Highlight.js Theme für Code-Blöcke (lokal) -->
+<link rel="stylesheet" href="github-dark.css">
+
+<style>
+:root {
+  --text: #1a1a1a;
+  --code-bg: #1e1e2e;
+  --code-text: #cdd6f4;
+  --accent: #7345DB;
+  --muted: rgba(0,0,0,0.55);
+  --inline-code-bg: rgba(0,0,0,0.06);
+  --blockquote-bg: rgba(0,0,0,0.035);
+  --table-border: rgba(0,0,0,0.12);
+  --table-header: rgba(0,0,0,0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e0e0e0;
+    --accent: #B394FF;
+    --muted: rgba(255,255,255,0.6);
+    --code-bg: #15151d;
+    --inline-code-bg: rgba(255,255,255,0.1);
+    --blockquote-bg: rgba(255,255,255,0.045);
+    --table-border: rgba(255,255,255,0.14);
+    --table-header: rgba(255,255,255,0.06);
+  }
+}
+
+/* Floating "Text erklären"-Button */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  background: transparent;
+  font-family: -apple-system, 'SF Pro Text', sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-x: hidden;
+  word-wrap: break-word;
+}
+#content { padding: 2px 0 2px 0; }
+/* Kein Außenabstand am Anfang und Ende – die erste Zeile steht auf Höhe des Avatars. */
+#content > :first-child { margin-top: 0 !important; }
+#content > :last-child { margin-bottom: 0 !important; }
+
+/* Überschriften */
+/* Abstand davor deutlich größer als danach: Die Überschrift gehört sichtbar zum Text darunter. */
+h1,h2,h3,h4,h5,h6 { margin: 1.15em 0 0.35em; line-height: 1.3; font-weight: 650; }
+h1 { font-size: 1.4em; }
+h2 { font-size: 1.22em; }
+h3 { font-size: 1.07em; }
+h4,h5,h6 { font-size: 1em; }
+h5,h6 { color: var(--muted); }
+h1 + h2, h2 + h3, h3 + h4 { margin-top: 0.5em; }
+
+/* Absätze */
+p { margin: 0.6em 0; }
+
+/* Links */
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Inline-Code */
+code {
+  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
+  font-size: 0.875em;
+  background: var(--inline-code-bg);
+  color: inherit;
+  padding: 0.12em 0.38em;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+
+/* Code-Blöcke */
+pre {
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0.8em 0;
+  line-height: 1.5;
+}
+pre code {
+  background: none;
+  padding: 0;
+  overflow-wrap: normal;
+  font-size: 0.86em;
+  color: var(--code-text);
+  white-space: pre;
+}
+
+/* Zitate */
+blockquote {
+  margin: 0.8em 0;
+  padding: 7px 13px;
+  border-left: 3px solid var(--accent);
+  background: var(--blockquote-bg);
+  border-radius: 0 6px 6px 0;
+}
+blockquote > :first-child { margin-top: 0; }
+blockquote > :last-child { margin-bottom: 0; }
+
+/* Listen */
+ul, ol { padding-left: 1.5em; margin: 0.6em 0; }
+li { margin: 0.22em 0; }
+li > ul, li > ol { margin: 0.22em 0; }
+li > p { margin: 0.3em 0; }
+li > p:first-child { margin-top: 0; }
+li > p:last-child { margin-bottom: 0; }
+li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Aufgabenlisten: „- [ ]“ und „- [x]“ */
+li.task { list-style: none; position: relative; }
+.task-box {
+  position: absolute; left: -1.45em; top: 0.37em; width: 0.95em; height: 0.95em;
+  border: 1.4px solid var(--muted); border-radius: 0.25em;
+}
+.task-box.done { background: var(--accent); border-color: var(--accent); }
+.task-box.done::after {
+  content: ''; position: absolute; left: 0.24em; top: 0.03em; width: 0.22em; height: 0.46em;
+  border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
+}
+
+/* Tabellen */
+/* Der Rahmen scrollt seitlich, wenn die Tabelle breiter ist als die Blase. */
+.table-wrap {
+  overflow-x: auto; margin: 0.8em 0;
+  border: 1px solid var(--table-border); border-radius: 8px;
+}
+table { border-collapse: collapse; width: 100%; font-size: 0.93em; line-height: 1.45; }
+th, td { border-top: 1px solid var(--table-border); padding: 7px 12px; text-align: left; vertical-align: top; min-width: 5.5em; }
+@media (max-width: 560px) { th, td { padding: 6px 8px; } table { font-size: 0.89em; } }
+thead tr:first-child th { border-top: none; }
+th { background: var(--table-header); font-weight: 600; }
+td { font-variant-numeric: tabular-nums; }
+/* Zu breit für die Blase: erst enger setzen, dann Spalten verteilen und trennen, erst zuletzt schieben (fitTable). */
+.table-wrap.tight table { font-size: 0.84em; }
+.table-wrap.tight th, .table-wrap.tight td { padding: 5px 7px; min-width: 0; }
+.table-wrap.spread table { table-layout: fixed; }
+.table-wrap.spread th, .table-wrap.spread td { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+.table-wrap.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
+
+/* Bilder */
+img { cursor: pointer; max-width: 100%; height: auto; border-radius: 6px; }
+/* Abbildungen aus der Recherche: zentriert, höchstens 420 px hoch (Klick öffnet groß). */
+img[src^="verso-image:"] { display: block; max-height: 420px; width: auto; margin: 10px auto 2px; }
+
+/* Trennlinie */
+hr { border: none; border-top: 1px solid var(--table-border); margin: 1.2em 0; }
+
+/* KaTeX Display-Formeln */
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; margin: 0.7em 0; }
+.katex { font-size: 1.05em; }
+
+/* Fett / Kursiv */
+strong { font-weight: 600; }
+em { font-style: italic; }
+/* PDF-Export: Auf Papier lässt sich nichts seitlich schieben, also umbrechen statt abschneiden. */
+.print .table-wrap { overflow: visible; }
+.print th, .print td { min-width: 0; white-space: normal; padding: 5px 8px; hyphens: auto; }
+.print table { font-size: 0.85em; }
+/* Ein Diagramm oder Bild passt immer auf eine Seite. */
+.print .mermaid-block svg, .print img { max-height: 700px; }
+.print pre { overflow: visible; }
+.print pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mermaid-block { margin: 0.8em 0; overflow-x: auto; }
+.mermaid-block.rendered { text-align: center; }
+.mermaid-block svg { max-width: 100%; height: auto; }
+.html-block { margin: 0.8em 0; }
+.html-block pre { margin-bottom: 0.4em; }
+.run-html {
+  font: 500 12px -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #7345DB; background: rgba(115, 69, 219, 0.12);
+  border: none; border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+.run-html:hover { background: rgba(115, 69, 219, 0.2); }
+@media (prefers-color-scheme: dark) {
+  .run-html { color: #B394FF; background: rgba(179, 148, 255, 0.16); }
+  .run-html:hover { background: rgba(179, 148, 255, 0.26); }
+}
+.mermaid-error { font-size: 0.8em; margin-bottom: 0.3em; display: flex; gap: 8px; align-items: center; }
+.mermaid-error span { opacity: 0.6; }
+.repair-diagram {
+  font: 500 11px -apple-system, BlinkMacSystemFont, sans-serif; color: inherit;
+  background: rgba(127, 127, 127, 0.18); border: none; border-radius: 999px; padding: 3px 10px; cursor: pointer;
+}
+.repair-diagram:disabled { opacity: 0.6; cursor: default; }
+/* Kopieren-Knopf an Code-Blöcken (erscheint beim Überfahren) */
+.code-block { position: relative; }
+.copy-code {
+  position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity 0.15s;
+  font: 500 11px -apple-system, BlinkMacSystemFont, sans-serif;
+  color: inherit; background: rgba(127, 127, 127, 0.18);
+  border: none; border-radius: 999px; padding: 3px 9px; cursor: pointer;
+}
+.code-block:hover .copy-code, .copy-code.done { opacity: 1; }
+.copy-code:hover { background: rgba(127, 127, 127, 0.3); }
+</style>
+</head>
+<body>
+<div id="content"></div>
+
+<!-- Bibliotheken (lokal aus Resources-Ordner, kein Netzwerk) -->
+<script src="markdown-it.min.js"></script>
+<!-- highlight.js (1,1 MB) und KaTeX werden erst geladen, wenn der Inhalt sie braucht (ensureLibs). -->
+
+<script>
+// ── markdown-it Setup ──────────────────────────────────────────────────
+var md = window.markdownit({
+  html:       false,
+  linkify:    true,
+  typographer: true,
+  highlight: function(code, lang) {
+    if (lang && typeof hljs !== 'undefined') {
+      var language = hljs.getLanguage(lang) ? lang : null;
+      try {
+        var result = language
+          ? hljs.highlight(code, { language: language, ignoreIllegals: true })
+          : hljs.highlightAuto(code);
+        return result.value;
+      } catch(e) {}
+    }
+    // Fallback: HTML-escaping
+    return code
+      .replace(/&/g,'&amp;')
+      .replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;');
+  }
+});
+
+// Deutsche Texte bekommen „…“, andere “…”.
+function quotesFor(text) {
+  var german = (text.match(/\b(der|die|das|und|ist|nicht|ein|eine|mit|von|für)\b/g) || []).length;
+  var english = (text.match(/\b(the|and|is|not|of|with|for|to)\b/g) || []).length;
+  return german > english ? '„“‚‘' : '“”‘’';
+}
+
+// „NAD+-abhängig“, „Na+-Kanal“: Die Typografie machte daraus ein ±. Nur zwischen Wortteilen, „5 +- 2“ bleibt.
+function keepIonHyphens(text) {
+  return text.replace(/([A-Za-z0-9)₀-₉])\+-(?=[A-Za-zÄÖÜäöü])/g, '$1+\u2011');
+}
+
+// Einfache Formeln in Diagrammtexten lesbar machen: Mermaid zeigt „NAD$^+$“ sonst roh.
+function plainMath(code) {
+  var up = { '+': '⁺', '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+  var down = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉', '+': '₊', '-': '₋' };
+  function map(table, text) { return text.split('').map(function(c) { return table[c] || c; }).join(''); }
+  return code.replace(/\$([^$\n]+)\$/g, function(_, math) {
+    return math.replace(/\\(?:text|mathrm|ce)\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:rightarrow|to)\b/g, '→').replace(/\\Delta\b\s*/g, 'Δ')
+      .replace(/\^\{?([0-9]*[+-]|[0-9]+)\}?/g, function(m, x) { return map(up, x); })
+      .replace(/_\{?([0-9]+)\}?/g, function(m, x) { return map(down, x); });
+  });
+}
+
+// ── Mermaid-Diagramme ──────────────────────────────────────────────────
+// ```mermaid-Blöcke werden als Platzhalter gerendert und erst dann gezeichnet, wenn die
+// Bibliothek (2,5 MB) gebraucht wird – sie wird nur bei Bedarf nachgeladen. Fertige SVGs
+// werden pro Quelltext gecacht, damit Streaming-Updates nicht ständig neu zeichnen.
+// Texte der Oberfläche in der App-Sprache (setzt MarkdownView als window._ui).
+function ui(key) {
+  var fallback = { diagramFailed: 'Diagramm konnte nicht gezeichnet werden – Quelltext:', repair: 'Reparieren lassen',
+                   repairing: 'Wird repariert …', copy: 'Kopieren', copied: 'Kopiert', simulation: 'Als Simulation anzeigen',
+                   open: 'offen', done: 'erledigt' };
+  return (window._ui && window._ui[key]) || fallback[key] || key;
+}
+
+var defaultFence = md.renderer.rules.fence;
+md.renderer.rules.fence = function(tokens, idx, options, env, self) {
+  var token = tokens[idx];
+  if ((token.info || '').trim().toLowerCase() === 'mermaid') {
+    var src = token.content;
+    var escaped = src.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return '<div class="mermaid-block" data-src="' + escaped + '"><pre><code>' + escaped + '</code></pre></div>';
+  }
+  var lang = (token.info || '').trim().toLowerCase();
+  if (lang === 'html' || lang === 'htm') {
+    // HTML im Chat (z. B. wenn das Modell kein Tool aufgerufen hat): per Knopf als Simulation öffnen.
+    var raw = token.content.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return '<div class="html-block">' + defaultFence(tokens, idx, options, env, self) +
+      '<button class="run-html" data-src="' + raw + '">▶ ' + ui('simulation') + '</button></div>';
+  }
+  return '<div class="code-block">' + defaultFence(tokens, idx, options, env, self) +
+    '<button class="copy-code">' + ui('copy') + '</button></div>';
+};
+
+// Tabellen in einen Rahmen, der seitlich scrollt (schmale Fenster).
+md.renderer.rules.table_open = function() { return '<div class="table-wrap"><table>'; };
+md.renderer.rules.table_close = function() { return '</table></div>'; };
+
+// „[ ]“ und „[x]“ am Anfang eines Listenpunkts werden zu Kästchen.
+function renderTaskLists(el) {
+  el.querySelectorAll('li').forEach(function(li) {
+    var holder = li.firstElementChild && li.firstElementChild.tagName === 'P' ? li.firstElementChild : li;
+    var text = holder.firstChild;
+    while (text && text.nodeType === 3 && !text.nodeValue.trim()) { text = text.nextSibling; }
+    var match = text && text.nodeType === 3 && text.nodeValue.match(/^\s*\[( |x|X)\]\s+/);
+    if (!match) { return; }
+    text.nodeValue = text.nodeValue.slice(match[0].length);
+    var box = document.createElement('span');
+    box.className = 'task-box' + (match[1] === ' ' ? '' : ' done');
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', ui(match[1] === ' ' ? 'open' : 'done'));
+    holder.insertBefore(box, text);
+    li.classList.add('task');
+  });
+}
+
+window._mermaidCache = window._mermaidCache || {};
+var mermaidLoading = null;
+
+function applyMermaidTheme() {
+  if (!window.mermaid) { return; }
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  // Untergruppen (subgraph) sonst im Dark Mode hellblau mit weißer Schrift → unlesbar.
+  var vars = dark
+    ? { clusterBkg: 'rgba(255,255,255,0.045)', clusterBorder: 'rgba(255,255,255,0.22)', titleColor: '#d8d8de' }
+    : { clusterBkg: 'rgba(0,0,0,0.03)', clusterBorder: 'rgba(0,0,0,0.18)', titleColor: '#333' };
+  window.mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'antiscript',
+    suppressErrorRendering: true,
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+    theme: dark ? 'dark' : 'neutral',
+    themeVariables: vars,
+    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif'
+  });
+}
+
+function loadMermaid() {
+  if (window.mermaid) { return Promise.resolve(window.mermaid); }
+  if (mermaidLoading) { return mermaidLoading; }
+  mermaidLoading = new Promise(function(resolve, reject) {
+    var script = document.createElement('script');
+    script.src = 'mermaid.min.js';
+    script.onload = function() {
+      applyMermaidTheme();
+      resolve(window.mermaid);
+    };
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+  return mermaidLoading;
+}
+
+if (window.matchMedia) {
+  var darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  var onColorSchemeChange = function() {
+    if (!window.mermaid) { return; }
+    applyMermaidTheme();
+    window._mermaidCache = {};
+    document.querySelectorAll('.mermaid-block.rendered').forEach(function(block) {
+      block.classList.remove('rendered');
+    });
+    renderMermaidBlocks(document.getElementById('content') || document.body);
+  };
+  if (darkMediaQuery.addEventListener) {
+    darkMediaQuery.addEventListener('change', onColorSchemeChange);
+  } else if (darkMediaQuery.addListener) {
+    darkMediaQuery.addListener(onColorSchemeChange);
+  }
+}
+
+// ── Mermaid-Reparatur ──────────────────────────────────────────────────
+// Kleine Modelle machen bei Mermaid immer wieder dieselben Fehler. Erst eine deterministische
+// Vorverarbeitung, danach (falls der Parser noch meckert) eine Schleife, die die gemeldete Zeile
+// gezielt repariert oder – bei Stil-Zeilen und als letzter Ausweg – auskommentiert.
+var MERMAID_SPECIAL = /[()\[\]{}<>:;,#&|"\/@=+*%!?]/;
+
+function quoteLabel(text) {
+  return '"' + text.replace(/"/g, '#quot;') + '"';
+}
+
+// Knotentexte mit Sonderzeichen quoten: A[Text (x)] → A["Text (x)"], ebenso {…}, (…), ([…]), [[…]], ((…)).
+function quoteNodeLabels(line) {
+  var shapes = [
+    [/(\b[\w-]+)\(\[(?!")([^\]\n]*?)\]\)/g, '([', '])'],
+    [/(\b[\w-]+)\[\[(?!")([^\]\n]*?)\]\]/g, '[[', ']]'],
+    [/(\b[\w-]+)\(\((?!")([^)\n]*?)\)\)/g, '((', '))'],
+    [/(\b[\w-]+)\[(?![\["(\/\\])([^\]\n]*)\]/g, '[', ']'],
+    [/(\b[\w-]+)\{(?![{"])([^}\n]*)\}/g, '{', '}'],
+    [/(\b[\w-]+)\((?![("\[])([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)(?!\))/g, '(', ')']
+  ];
+  shapes.forEach(function(shape) {
+    line = line.replace(shape[0], function(m, id, label) {
+      return MERMAID_SPECIAL.test(label) || /\(|\)/.test(label) ? id + shape[1] + quoteLabel(label) + shape[2] : m;
+    });
+  });
+  return line;
+}
+
+// Kanten-Beschriftungen: -->|a (b)| → -->|"a (b)"|
+function quoteEdgeLabels(line) {
+  return line.replace(/\|([^|"\n]+)\|/g, function(m, label) {
+    return MERMAID_SPECIAL.test(label) ? '|' + quoteLabel(label.trim()) + '|' : m;
+  });
+}
+
+function preprocessMermaid(code) {
+  var text = code.replace(/^\s*```\s*mermaid\s*\n?/i, '').replace(/\n?```\s*$/, '');
+  // Unicode-Pfeile und typografische Anführungszeichen.
+  text = text.replace(/[→⟶➔⇒]/g, '-->').replace(/[—–]>/g, '-->')
+             .replace(/[“”„«»]/g, "'").replace(/ /g, ' ');
+  var lines = text.split('\n');
+  // Kopfzeile finden und vereinheitlichen.
+  var head = -1;
+  for (var i = 0; i < lines.length; i++) {
+    var t = lines[i].trim();
+    if (t && t.indexOf('%%') !== 0 && t !== '---') { head = i; break; }
+  }
+  if (head < 0) { return text; }
+  var header = lines[head].trim();
+  var kind = header.split(/\s+/)[0].toLowerCase();
+  var headerMap = { 'sequence': 'sequenceDiagram', 'sequencediagram': 'sequenceDiagram', 'class': 'classDiagram',
+                    'classdiagram': 'classDiagram', 'statediagram': 'stateDiagram-v2', 'state': 'stateDiagram-v2',
+                    'er': 'erDiagram', 'erdiagram': 'erDiagram', 'mindmap': 'mindmap', 'timeline': 'timeline', 'pie': 'pie' };
+  if (kind === 'graph' || kind === 'flowchart') {
+    if (!/^(graph|flowchart)\s+(TD|TB|LR|RL|BT)\b/i.test(header)) { lines[head] = kind + ' TD'; }
+  } else if (headerMap[kind] && header.split(/\s+/).length === 1 && header !== headerMap[kind]) {
+    lines[head] = headerMap[kind];
+  }
+  var isFlowchart = /^(graph|flowchart)\b/i.test(lines[head].trim());
+  if (!isFlowchart) { return lines.join('\n'); }
+
+  var opened = 0, closed = 0, subgraphCount = 0;
+  for (var k = head + 1; k < lines.length; k++) {
+    var line = lines[k];
+    var trimmed = line.trim();
+    if (!trimmed || trimmed.indexOf('%%') === 0) { continue; }
+    if (/^subgraph\b/i.test(trimmed)) {
+      opened++;
+      // subgraph Titel mit Leerzeichen → subgraph sgN["Titel mit Leerzeichen"]
+      var title = trimmed.replace(/^subgraph\s+/i, '');
+      if (title && !/[\["]/.test(title) && /\s/.test(title)) {
+        lines[k] = line.replace(/subgraph\s+.*/i, 'subgraph sg' + (++subgraphCount) + '[' + quoteLabel(title) + ']');
+      }
+      continue;
+    }
+    if (/^end\s*;?$/i.test(trimmed)) { closed++; continue; }
+    if (/^(style|classDef|linkStyle|class|click)\b/.test(trimmed)) { continue; }
+    // Verkürzte Pfeile im Flussdiagramm: A -> B
+    line = line.replace(/([^-<=])->(?!>)/g, '$1-->');
+    // Reservierte Wörter als Knoten (end, graph …) → großschreiben.
+    line = line.replace(/(^|[\s>|&;-])(end|graph|subgraph|style|class|click|default)(?=\s*($|[\[\({;&]|-|$))/g,
+                        function(m, pre, word) { return pre + word.charAt(0).toUpperCase() + word.slice(1); });
+    // \n in Texten → Zeilenumbruch.
+    line = line.replace(/\\n/g, '<br/>');
+    line = quoteEdgeLabels(quoteNodeLabels(line));
+    lines[k] = line;
+  }
+  for (var m = closed; m < opened; m++) { lines.push('end'); }
+  return lines.join('\n');
+}
+
+// Zeile laut Parser-Fehler (Mermaid 11: err.hash.loc oder „line N“ im Text).
+function mermaidErrorLine(err) {
+  if (err && err.hash) {
+    if (err.hash.loc && err.hash.loc.first_line) { return err.hash.loc.first_line; }
+    if (typeof err.hash.line === 'number') { return err.hash.line + 1; }
+  }
+  var match = /line[: ]+(\d+)/i.exec(String(err && err.message || err));
+  return match ? parseInt(match[1], 10) : 0;
+}
+
+// Parser-Schleife: höchstens 6 Reparaturen, jede an der gemeldeten Zeile.
+async function repairMermaid(mermaid, code) {
+  var text = preprocessMermaid(code);
+  for (var attempt = 0; attempt < 6; attempt++) {
+    try {
+      await mermaid.parse(text);
+      return text;
+    } catch (err) {
+      var lineNo = mermaidErrorLine(err);
+      var lines = text.split('\n');
+      if (lineNo < 2 || lineNo > lines.length) { return null; }
+      var line = lines[lineNo - 1];
+      var trimmed = line.trim();
+      var fixed;
+      if (/^(style|classDef|linkStyle|class|click)\b/.test(trimmed)) {
+        fixed = '%% ' + trimmed;                       // nur Optik geht verloren
+      } else {
+        // Alles in Klammern hart quoten; hilft das nicht, Zeile auskommentieren.
+        fixed = line.replace(/(\b[\w-]+)([\[\(\{])([^\n]*?)([\]\)\}])(?=\s*($|-|&|;|:::))/g, function(m, id, open, label, close) {
+          return label.charAt(0) === '"' ? m : id + open + quoteLabel(label) + close;
+        });
+        if (fixed === line) { fixed = '%% ' + trimmed; }
+      }
+      lines[lineNo - 1] = fixed;
+      text = lines.join('\n');
+    }
+  }
+  return null;
+}
+
+// Feste helle Farben aus dem Modell (classDef/style fill:#e1f5fe) im Dark Mode abdunkeln –
+// Farbton bleibt, damit farbige Gruppen ihre Bedeutung behalten. Dunkle Schrift wird hell.
+function adaptMermaidColors(code) {
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (!dark) { return code; }
+  function rgb(hex) {
+    hex = hex.replace('#', '');
+    if (hex.length === 3) { hex = hex.split('').map(function(c) { return c + c; }).join(''); }
+    if (hex.length !== 6) { return null; }
+    return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+  }
+  function lum(c) { return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
+  function hex(c) { return '#' + c.map(function(v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); }
+  return code.replace(/fill\s*:\s*(#[0-9a-fA-F]{3,6})/g, function(m, color) {
+    var c = rgb(color);
+    if (!c || lum(c) < 0.55) { return m; }
+    var base = [32, 32, 38];
+    return 'fill:' + hex([0, 1, 2].map(function(i) { return base[i] * 0.72 + c[i] * 0.28; }));
+  }).replace(/([^-])color\s*:\s*(#[0-9a-fA-F]{3,6})/g, function(m, pre, color) {
+    var c = rgb(color);
+    return (c && lum(c) < 0.45) ? pre + 'color:#e6e6ea' : m;
+  });
+}
+
+// Mermaid hängt bei Syntaxfehlern eigene Fehler-SVGs an <body> – die sollen nicht sichtbar bleiben.
+function cleanupMermaidErrors() {
+  document.querySelectorAll('body > [id^="dmmd"], body > svg[id^="mmd"]').forEach(function(n) { n.remove(); });
+}
+
+var mermaidCounter = 0;
+var mermaidTimer = null;
+function renderMermaidBlocks(el) {
+  var blocks = el.querySelectorAll('.mermaid-block');
+  if (!blocks.length) { return; }
+  // Gecachte Diagramme sofort einsetzen.
+  blocks.forEach(function(block) {
+    var src = block.getAttribute('data-src');
+    if (window._mermaidCache[src]) { block.innerHTML = window._mermaidCache[src]; block.classList.add('rendered'); }
+  });
+  // Neue Diagramme erst nach kurzer Ruhe zeichnen (während des Streamings ist der Code oft unvollständig).
+  clearTimeout(mermaidTimer);
+  mermaidTimer = setTimeout(function() {
+    loadMermaid().then(function(mermaid) {
+      document.querySelectorAll('.mermaid-block:not(.rendered)').forEach(function(block) {
+        var src = block.getAttribute('data-src');
+        var preserved = src.replace(/<br\s*\/?>/gi, '__MERMAID_BR__');
+        var decoded = new DOMParser().parseFromString(preserved, 'text/html').documentElement.textContent.replace(/__MERMAID_BR__|<br\s*\/?>/gi, '<br/>');
+        decoded = adaptMermaidColors(plainMath(decoded));
+        var show = function(result) {
+          window._mermaidCache[src] = result.svg;
+          block.innerHTML = result.svg;
+          block.classList.add('rendered');
+          reportHeight();
+        };
+        mermaid.render('mmd' + (++mermaidCounter), decoded).then(show).catch(function() {
+          // Modellfehler (Klammern in Texten, Pfeile, reservierte Wörter …) → reparierte Fassung.
+          cleanupMermaidErrors();
+          return repairMermaid(mermaid, decoded).then(function(repaired) {
+            if (!repaired) { throw new Error('nicht reparierbar'); }
+            return mermaid.render('mmd' + (++mermaidCounter), repaired).then(show);
+          });
+        }).catch(function(err) {
+          cleanupMermaidErrors();
+          // Stream noch unvollständig → beim nächsten Update erneut versuchen. Ist der Text fertig
+          // und trotzdem fehlerhaft, bleibt der Quelltext mit Hinweis und „Reparieren lassen“ sichtbar.
+          if (!block.querySelector('.mermaid-error')) {
+            var note = document.createElement('div');
+            note.className = 'mermaid-error';
+            var label = document.createElement('span');
+            label.textContent = ui('diagramFailed');
+            note.appendChild(label);
+            var button = document.createElement('button');
+            button.className = 'repair-diagram';
+            button.textContent = ui('repair');
+            button.setAttribute('data-src', src);
+            button.setAttribute('data-error', String(err && err.message || err || '').slice(0, 500));
+            note.appendChild(button);
+            block.insertBefore(note, block.firstChild);
+            reportHeight();
+          }
+        });
+      });
+    }).catch(function() {});
+  }, 450);
+}
+
+// Höhe des Inhalts, nicht des Fensters: `body.scrollHeight` schrumpft nicht mehr, wenn die erste
+// Messung in einer schmaleren Ansicht lag.
+function contentHeight() {
+  var el = document.getElementById('content');
+  if (!el) { return document.body.scrollHeight; }
+  return Math.ceil(el.getBoundingClientRect().bottom + window.scrollY);
+}
+
+function reportHeight() {
+  try { window.webkit.messageHandlers.heightChanged.postMessage(contentHeight()); } catch(e) {}
+}
+
+// ── Nichts läuft über den Rand ──
+// Tabellen: natürlich breit, solange sie passen. Sonst enger, dann umbrechen; nur sehr viele Spalten lassen sich schieben.
+function fitTable(wrap) {
+  var table = wrap.querySelector('table');
+  if (!table || !table.rows.length) { return; }
+  wrap.classList.remove('tight', 'spread', 'more');
+  var heads = Array.prototype.slice.call(table.rows[0].cells);
+  heads.forEach(function(cell) { cell.style.width = ''; });
+  function fits() { return wrap.scrollWidth <= wrap.clientWidth + 1; }
+  if (!wrap.clientWidth || fits()) { return; }
+  wrap.classList.add('tight');
+  if (fits()) { return; }
+  if (wrap.clientWidth / heads.length >= 72) {
+    // Breite nach Bedarf: Spalten mit viel Text oder langen Wörtern bekommen mehr.
+    var weights = heads.map(function(_, column) {
+      var total = 0, longest = 4;
+      for (var i = 0; i < table.rows.length; i++) {
+        var text = table.rows[i].cells[column] ? table.rows[i].cells[column].textContent : '';
+        total += text.length;
+        text.split(/[\s\-]+/).forEach(function(word) { longest = Math.max(longest, Math.min(word.length, 18)); });
+      }
+      return longest * 1.6 + Math.sqrt(total / table.rows.length) * 2;
+    });
+    var sum = weights.reduce(function(a, b) { return a + b; }, 0);
+    heads.forEach(function(cell, column) { cell.style.width = (weights[column] / sum * 100).toFixed(1) + '%'; });
+    wrap.classList.add('spread');
+    if (fits()) { return; }
+  }
+  // Der weiche Rand zeigt, dass es rechts weitergeht.
+  function hint() { wrap.classList.toggle('more', wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 4); }
+  wrap.onscroll = hint;
+  hint();
+}
+
+// Breite Formeln etwas kleiner setzen, statt sie abzuschneiden (bis 65 %, dann schieben).
+function fitFormula(box) {
+  box.style.fontSize = '';
+  if (!box.clientWidth || box.scrollWidth <= box.clientWidth + 1) { return; }
+  box.style.fontSize = (Math.max(0.65, box.clientWidth / box.scrollWidth * 0.98) * 100).toFixed(0) + '%';
+}
+
+function fitBlocks(blocks) {
+  if (document.documentElement.classList.contains('print')) { return; }
+  blocks.forEach(function(block) {
+    function each(selector, run) {
+      if (block.matches(selector)) { run(block); }
+      Array.prototype.forEach.call(block.querySelectorAll(selector), run);
+    }
+    each('.table-wrap', fitTable);
+    each('.katex-display', fitFormula);
+  });
+}
+
+// Fenster schmaler oder breiter: neu einpassen.
+function contentResized() {
+  var el = document.getElementById('content');
+  if (window._fitWidth !== el.clientWidth) {
+    window._fitWidth = el.clientWidth;
+    fitBlocks(Array.prototype.slice.call(el.children));
+  }
+  reportHeight();
+}
+
+// ── Haupt-Render-Funktion (wird von Swift via evaluateJavaScript aufgerufen) ──
+// fontScale: Multiplikator (0.8...1.5) aus den Einstellungen (Erscheinungsbild-Tab).
+// Skaliert die Basis-Schriftgröße; alle anderen Größen (h1, code, ...) sind in em/relativen
+// Einheiten definiert und skalieren automatisch mit.
+function loadScript(src) {
+  return new Promise(function(resolve) {
+    var s = document.createElement('script');
+    s.src = src; s.onload = resolve; s.onerror = resolve;
+    document.head.appendChild(s);
+  });
+}
+var libsLoading = {};
+// Lädt schwere Bibliotheken nur bei Bedarf nach und rendert danach erneut.
+function ensureLibs(content, fontScale) {
+  var jobs = [];
+  if (typeof hljs === 'undefined' && content.indexOf('```') >= 0) {
+    libsLoading.hl = libsLoading.hl || loadScript('highlight.bundle.js'); jobs.push(libsLoading.hl);
+  }
+  if (typeof renderMathInElement === 'undefined' && (/\$|\\\(|\\\[|\\begin\{|\\(?:text|mathrm|ce|frac|dfrac|sqrt|Delta|rightarrow|approx)\b/.test(content))) {
+    libsLoading.math = libsLoading.math || loadScript('katex.min.js').then(function() { return loadScript('auto-render.min.js'); });
+    jobs.push(libsLoading.math);
+  }
+  if (!jobs.length || libsLoading.waiting) { return; }
+  libsLoading.waiting = true;
+  Promise.all(jobs).then(function() {
+    libsLoading.waiting = false;
+    // Alles neu setzen: Die vorhandenen Blöcke entstanden ohne die Bibliothek.
+    document.getElementById('content')._blocks = null;
+    updateContent(window._latestContent, fontScale);
+  });
+}
+
+// Chemie-Makro \ce{...} (mhchem) in Standard-KaTeX (\mathrm{...}) überführen, da mhchem nicht
+// geladen ist und Modelle wie Qwen/Sage häufig \ce{ATP + H2O -> ADP + P_i} ausgeben.
+function expandCe(math) {
+  var out = '', i = 0;
+  while (i < math.length) {
+    var idx = math.indexOf('\\ce{', i);
+    if (idx < 0) { out += math.slice(i); break; }
+    out += math.slice(i, idx);
+    var depth = 1, j = idx + 4;
+    while (j < math.length && depth > 0) {
+      if (math[j] === '\\') { j += 2; continue; }
+      if (math[j] === '{') { depth++; }
+      else if (math[j] === '}') { depth--; }
+      j++;
+    }
+    var inner = math.slice(idx + 4, depth === 0 ? j - 1 : j);
+    inner = inner
+      // Beschriftete Pfeile: ->[oben][unten]
+      .replace(/(?:-->|->|⟶|→)\s*\[([^\]]*)\](?:\s*\[([^\]]*)\])?/g, function(_, top, bottom) {
+        return ' \\xrightarrow' + (bottom ? '[\\text{' + bottom + '}]' : '') + '{\\text{' + top + '}} ';
+      })
+      .replace(/<-->|<->|↔/g, ' \\leftrightarrow ')
+      .replace(/<=>|⇌/g, ' \\rightleftharpoons ')
+      .replace(/-->|->|⟶|→/g, ' \\rightarrow ')
+      .replace(/<--|<-|⟵|←/g, ' \\leftarrow ')
+      .replace(/\^(\d*[+-])(?![}\d])/g, '^{$1}')
+      // Ladungen ohne ^: Ca2+ (Metall-Ionen), NAD+, NH4+, OH-. Mit Leerzeichen davor ist es ein Plus.
+      .replace(/(^|[^A-Za-z])(Ca|Mg|Fe|Zn|Cu|Mn|Co|Ni|Al|Ba|Sr|Pb|Cr|Sn|Hg|Cd)(\d)([+-])(?=$|[\s,;)\]\/])/g, '$1$2^{$3$4}')
+      .replace(/([A-Za-z\d)\]])([+-])(?=$|[\s,;)\]\/])/g, '$1^{$2}')
+      .replace(/([A-Za-z)\]])(\d+)/g, '$1_{$2}');
+    out += '\\mathrm{' + inner + '}';
+    i = j;
+  }
+  return out;
+}
+
+// Typische LaTeX-Formelfehler lokaler und großer Modelle deterministisch reparieren:
+// - Markdown-Escapes (\_, \*), doppelte Backslashes vor Befehlen (\\frac → \frac)
+// - \ce{...}-Chemiemakros
+// - Doppelte Superskripte durch Strich/Prime nach Exponenten (\Delta G^\circ' → \Delta G^{\circ\prime})
+// - Unescapte %-Zeichen in Formeln (40% → 40\%)
+function preprocessLatexMath(math) {
+  var s = math
+    .replace(/\\_/g, '_')
+    .replace(/\\\*/g, '*')
+    .replace(/(?<!\\)\\\\(?=[a-zA-Z]{2,})/g, '\\')
+    .replace(/\\degree\b/g, '^\\circ')
+    .replace(/\\mathbfit\b/g, '\\boldsymbol');
+  if (s.indexOf('\\ce{') >= 0) {
+    s = expandCe(s);
+  }
+  // Doppeltes Superskript durch Prime (' / ’ / ′) direkt nach ^... (z. B. \Delta G^\circ', E^{\circ}', x^2')
+  s = s.replace(/\^\{([^{}]*)\}\s*(['’′]+)/g, function(_, exp, primes) {
+    return '^{' + exp + '\\prime'.repeat(primes.length) + '}';
+  });
+  s = s.replace(/\^(\\[a-zA-Z]+|[a-zA-Z0-9])\s*(['’′]+)/g, function(_, exp, primes) {
+    return '^{' + exp + (exp.charAt(0) === '\\' ? ' ' : '') + '\\prime'.repeat(primes.length) + '}';
+  });
+  s = s.replace(/\^(\\[a-zA-Z]+|\{[^{}]*\}|[a-zA-Z0-9])\s*\^\{\\prime\}/g, function(_, exp) {
+    var clean = exp.charAt(0) === '{' && exp.charAt(exp.length - 1) === '}' ? exp.slice(1, -1) : exp;
+    return '^{' + clean + (clean.charAt(0) === '\\' ? ' ' : '') + '\\prime}';
+  });
+  // Einzelne hochgestellte Unicode-Striche (’ / ′) ohne ^ als \prime
+  s = s.replace(/[’′]/g, "'");
+  // Unescapte %-Zeichen im Mathe-Modus kommentieren sonst den Rest der Formel bis zum Ende aus.
+  s = s.replace(/(?<!\\)%/g, '\\%');
+  return s;
+}
+
+// Freistehende LaTeX-Gleichungszeilen ohne $$/\[...\]-Begrenzer automatisch in $$...$$ fassen
+// (z. B. „\text{ATP} \rightarrow \text{ADP} + \text{P}_i \quad \Delta G^\circ' \approx -30.5 \text{ kJ/mol}“).
+function repairBareMathLines(text) {
+  // 1. Freistehende \begin{align/equation/...}...\end{...} ohne $$-Begrenzer schützen
+  text = text.replace(/(^|\n)[ \t]*(\\begin\{(equation|align|aligned|gather|gathered|multline|pmatrix|bmatrix|vmatrix|matrix|cases)\*?\}[\s\S]*?\\end\{\3\*?\})[ \t]*(?=\n|$)/g, '$1$$$$$2$$$$');
+  // 2. Einzelne Zeilen, die eindeutig reine LaTeX-Gleichungen ohne $-Begrenzer sind
+  var bareStart = /^\\(?:text|mathrm|mathbf|mathit|ce|Delta|nabla|sum|prod|int|oint|frac|dfrac|tfrac|sqrt|left|partial|alpha|beta|gamma|delta|epsilon|lambda|mu|pi|sigma|tau|omega|Omega|Phi|Psi)\b/;
+  var mathOperator = /\\(?:rightarrow|leftarrow|leftrightarrow|rightleftharpoons|approx|equiv|sim|le|ge|neq|times|cdot|quad|qquad|frac|dfrac|tfrac|sqrt|Delta|sum|int)\b|[=^_]/;
+  return text.split('\n').map(function(line) {
+    var t = line.trim();
+    if (!t || /\$|\\\(|\\\[|LAMATHX/.test(t)) { return line; }
+    if (/^(?:[#|>]|[-*+]\s|\d+\.\s|\[[WB]\d+\])/.test(t)) { return line; }
+    if (bareStart.test(t) && mathOperator.test(t)) {
+      return '$$' + t + '$$';
+    }
+    return line;
+  }).join('\n');
+}
+
+// Ersetzt Formeln außerhalb von Code durch Platzhalter (ohne Markdown-Bedeutung).
+function protectMath(content) {
+  var store = [];
+  var parts = content.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/);
+  var mathRe = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)[^$\n]+?(?<!\s)\$|\$[ \t]*[^$\n]*\\[a-zA-Z]+[^$\n]*[ \t]*\$/g;
+  for (var i = 0; i < parts.length; i++) {
+    if (i % 2 === 1) { continue; } // Code bleibt unangetastet
+    // Erst die Formeln mit Begrenzern sichern: Die Reparatur setzte sonst um die mittlere Zeile von
+    // „$$ ⏎ Formel ⏎ $$“ noch einmal $$.
+    function keep(m) { store.push(m); return 'LAMATHX' + (store.length - 1) + 'XLAMATH'; }
+    parts[i] = keepIonHyphens(repairBareMathLines(parts[i].replace(mathRe, keep)).replace(mathRe, keep));
+  }
+  return { text: parts.join(''), store: store };
+}
+
+function restoreMath(html, store) {
+  if (!store.length) { return html; }
+  return html.replace(/LAMATHX(\d+)XLAMATH/g, function(m, n) {
+    var src = store[+n];
+    return src === undefined ? m : src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  });
+}
+
+// Tabellen kleiner Modelle reparieren (außerhalb von Code): fehlende Trennzeile, zu wenige
+// Spalten, Leerzeilen mitten in der Tabelle, eingerückte Tabellen, fehlende Leerzeile davor.
+function repairTables(text) {
+  var lines = text.split('\n'), out = [], inFence = false;
+  function isRow(l) { var t = l.trim(); return t.charAt(0) === '|' && (t.match(/\|/g) || []).length >= 2; }
+  function isSeparator(l) { return /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l); }
+  function cells(l) { return l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).length; }
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (/^\s*```/.test(line)) { inFence = !inFence; out.push(line); continue; }
+    if (inFence || !isRow(line)) { out.push(line); continue; }
+    // Tabellenblock sammeln (Leerzeilen zwischen zwei Zeilen überspringen).
+    var block = [];
+    while (i < lines.length) {
+      if (isRow(lines[i])) { block.push(lines[i].trim()); i++; continue; }
+      if (!lines[i].trim() && i + 1 < lines.length && isRow(lines[i + 1]) && block.length && !isSeparator(lines[i + 1])) { i++; continue; }
+      break;
+    }
+    i--;
+    if (block.length >= 2) {
+      var columns = cells(block[0]);
+      if (!isSeparator(block[1])) {
+        block.splice(1, 0, '|' + new Array(columns + 1).join(' --- |'));
+      }
+      block = block.map(function(row, n) {
+        if (n === 1) { return row; }
+        if (!/\|$/.test(row)) { row += ' |'; }
+        var missing = columns - cells(row);
+        for (var k = 0; k < missing; k++) { row += '  |'; }
+        return row;
+      });
+      if (out.length && out[out.length - 1].trim()) { out.push(''); }
+    }
+    Array.prototype.push.apply(out, block);
+  }
+  return out.join('\n');
+}
+
+// Tauscht nur die Blöcke (Absätze, Tabellen, Formeln …) ab der ersten Änderung aus und gibt die neuen zurück.
+// Markierter Text und fertige Formeln davor bleiben unberührt.
+function replaceChangedBlocks(el, html) {
+  var holder = document.createElement('div');
+  holder.innerHTML = html;
+  var nodes = Array.prototype.slice.call(holder.children);
+  var keys = nodes.map(function(node) { return node.outerHTML; });
+  var old = el._blocks || { keys: [], nodes: [] }, same = 0;
+  while (same < keys.length && same < old.keys.length && keys[same] === old.keys[same] && old.nodes[same].parentNode === el) { same++; }
+  if (!same) { el.textContent = ''; }
+  while (same && old.nodes[same - 1].nextSibling) { el.removeChild(old.nodes[same - 1].nextSibling); }
+  var fresh = nodes.slice(same);
+  fresh.forEach(function(node) { el.appendChild(node); });
+  el._blocks = { keys: keys, nodes: old.nodes.slice(0, same).concat(fresh) };
+  return fresh;
+}
+
+function updateContent(content, fontScale) {
+  var el = document.getElementById('content');
+  window._latestContent = content;
+  ensureLibs(content, fontScale);
+
+  if (typeof fontScale === 'number' && fontScale > 0) {
+    document.documentElement.style.fontSize = (14 * fontScale) + 'px';
+  }
+
+  // 1. Markdown → HTML. Formeln vorher schützen: Sonst liest Markdown die Unterstriche in
+  //    „($[E]_0$) und ($k_{cat}$)“ als Kursiv-Markierung und zerstört die $…$-Grenzen.
+  var protectedMath = protectMath(content);
+  protectedMath.text = repairTables(protectedMath.text);
+  md.options.quotes = quotesFor(protectedMath.text);
+  document.documentElement.lang = md.options.quotes.charAt(0) === '„' ? 'de' : 'en';   // für die Silbentrennung
+  var html = md.render(protectedMath.text);
+  // Nur neu setzen, was sich geändert hat: Beim Schreiben ist das fast immer nur der letzte Absatz.
+  var fresh = replaceChangedBlocks(el, restoreMath(html, protectedMath.store));
+  fresh.forEach(renderTaskLists);
+
+  // 2. KaTeX: Mathe-Formeln rendern ($...$, $$...$$, \(...\) und \[...\]).
+  // Viele lokale Modelle escapen Markdown-Unterstriche auch innerhalb von LaTeX
+  // (z.B. `$I\_0$`). Die Vorverarbeitung normalisiert diese Schreibweise für KaTeX.
+  if (typeof renderMathInElement !== 'undefined') {
+    fresh.forEach(function(block) {
+      try {
+        renderMathInElement(block, {
+          delimiters: [
+            { left: '$$',  right: '$$',  display: true  },
+            { left: '\\(', right: '\\)', display: false },
+            { left: '\\[', right: '\\]', display: true  },
+            { left: '$',   right: '$',   display: false }
+          ],
+          preProcess: preprocessLatexMath,
+          throwOnError: false,
+          output: 'html'
+        });
+      } catch(e) {}
+    });
+  }
+
+  window._fitWidth = el.clientWidth;
+  fitBlocks(fresh);
+
+  // 2a. Mermaid-Diagramme
+  renderMermaidBlocks(el);
+
+  // 2b. ResizeObserver: Nachladende Bilder vergrößern scrollHeight erst nach dem ersten Layout.
+  // Der Observer meldet jede echte Größenänderung des Inhalts erneut an Swift.
+  if (window._heightObserver) { window._heightObserver.disconnect(); }
+  if (typeof ResizeObserver !== 'undefined') {
+    window._heightObserver = new ResizeObserver(contentResized);
+    window._heightObserver.observe(el);
+  }
+
+  // 3. Höhe ans Swift melden (nach nächstem Paint für korrektes scrollHeight)
+  //    Hinweis: Der Single-`$`-Delimiter bleibt aktiv, weil die Lernmodus-Prompts Inline-Formeln
+  //    als $...$ verlangen; Preisangaben wie „5$ … 10$“ können dadurch als Formel erscheinen.
+  requestAnimationFrame(reportHeight);
+}
+
+// ── Links und Bilder abfangen (im System-Browser öffnen, nicht in der WebView) ──
+document.addEventListener('click', function(e) {
+  var repair = e.target.closest && e.target.closest('.repair-diagram');
+  if (repair) {
+    e.preventDefault();
+    if (repair.disabled) { return; }
+    repair.disabled = true;
+    repair.textContent = ui('repairing');
+    try { window.webkit.messageHandlers.repairDiagram.postMessage({ source: repair.getAttribute('data-src') || '', error: repair.getAttribute('data-error') || '' }); } catch(err) {}
+    return;
+  }
+  var copy = e.target.closest && e.target.closest('.copy-code');
+  if (copy) {
+    e.preventDefault();
+    var code = copy.parentNode.querySelector('pre code') || copy.parentNode.querySelector('pre');
+    try { window.webkit.messageHandlers.copyText.postMessage(code ? code.innerText : ''); } catch(err) {}
+    copy.textContent = ui('copied'); copy.classList.add('done');
+    setTimeout(function() { copy.textContent = ui('copy'); copy.classList.remove('done'); }, 1500);
+    return;
+  }
+  var run = e.target.closest && e.target.closest('.run-html');
+  if (run) {
+    e.preventDefault();
+    try { window.webkit.messageHandlers.runHTML.postMessage(run.getAttribute('data-src') || ''); } catch(err) {}
+    return;
+  }
+  if (e.target.tagName === 'IMG' && e.target.src) {
+    try { window.webkit.messageHandlers.linkClicked.postMessage(e.target.src); } catch(e) {}
+    return;
+  }
+  var a = e.target.closest('a');
+  if (!a || !a.href) return;
+  e.preventDefault();
+  try { window.webkit.messageHandlers.linkClicked.postMessage(a.href); } catch(e) {}
+});
+</script>
+
+<script>
+  // Markierung an die App melden: Sie zeigt darüber eine Leiste mit Aktionen.
+  (function() {
+    var dragging = false, last = '';
+    function send() {
+      var selection = window.getSelection(), text = selection ? selection.toString().trim() : '';
+      if (!text && !last) { return; }
+      last = text;
+      var message = { text: text };
+      if (text && selection.rangeCount) {
+        var rect = selection.getRangeAt(0).getBoundingClientRect();
+        message.x = rect.left + window.scrollX; message.y = rect.top + window.scrollY;
+        message.width = rect.width; message.height = rect.height;
+      }
+      try { window.webkit.messageHandlers.selection.postMessage(message); } catch (e) {}
+    }
+    document.addEventListener('mousedown', function() { dragging = true; });
+    // Erst nach dem Loslassen, sonst springt die Leiste beim Ziehen mit.
+    document.addEventListener('mouseup', function() { dragging = false; setTimeout(send, 10); });
+    // Wird die Maus außerhalb der Nachricht losgelassen, kommt kein mouseup an: kurz nach der letzten Änderung trotzdem melden.
+    var settle = null;
+    document.addEventListener('selectionchange', function() {
+      clearTimeout(settle);
+      if (dragging) { settle = setTimeout(send, 450); } else { send(); }
+    });
+  })();
+</script>
+
+</body>
+</html>
