@@ -561,7 +561,7 @@ final class StudyCoreTests: XCTestCase {
         XCTAssertEqual(decoded.documentImageBudget, 12)
         XCTAssertEqual(decoded.inlineExplainRadius, 400)
         XCTAssertEqual(decoded.maxToolRounds, 8)
-        XCTAssertEqual(decoded.research.rerankerWindow, 60)
+        XCTAssertEqual(decoded.research.rerankerWindow, 30)
     }
 
     @MainActor
@@ -656,7 +656,7 @@ final class StudyCoreTests: XCTestCase {
         XCTAssertEqual(vm.titleRefinementTurns, 3)
         XCTAssertEqual(vm.documentImageBudget, 12)
         XCTAssertEqual(vm.inlineExplainRadius, 400)
-        XCTAssertEqual(vm.research.rerankerWindow, 60)
+        XCTAssertEqual(vm.research.rerankerWindow, 30)
 
         // 6. Prüfen: Persönliche Einstellungen bleiben
         XCTAssertEqual(vm.learningStyle, .detailed)

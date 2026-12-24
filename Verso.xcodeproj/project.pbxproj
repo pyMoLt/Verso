@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B0E5C0DE0000000000000001 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE0000000000000009 /* FluidAudio */; };
+		B0E5C0DE000000000000000B /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE000000000000000D /* llama */; };
 		B0E5C0DE0000000000000002 /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE000000000000000A /* ptts */; };
 		B0E5C0DE0000000000000003 /* phonon-coreml-export in CopyFiles */ = {isa = PBXBuildFile; fileRef = B0E5C0DE0000000000000004 /* phonon-coreml-export */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -88,6 +89,7 @@
 			files = (
 				B0E5C0DE0000000000000001 /* FluidAudio in Frameworks */,
 				B0E5C0DE0000000000000002 /* ptts in Frameworks */,
+				B0E5C0DE000000000000000B /* llama in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -160,6 +162,7 @@
 			packageProductDependencies = (
 				B0E5C0DE0000000000000009 /* FluidAudio */,
 				B0E5C0DE000000000000000A /* ptts */,
+				B0E5C0DE000000000000000D /* llama */,
 			);
 			productName = Verso;
 			productReference = 83E98BE32F92A6AA001A2319 /* Verso.app */;
@@ -247,6 +250,7 @@
 			packageReferences = (
 				B0E5C0DE0000000000000007 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				B0E5C0DE0000000000000008 /* XCRemoteSwiftPackageReference "xn-ptts" */,
+				B0E5C0DE000000000000000C /* XCLocalSwiftPackageReference "Packages/LlamaRuntime" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 83E98BE42F92A6AA001A2319 /* Products */;
@@ -453,7 +457,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Verso.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -479,7 +483,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.Verso;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -504,7 +508,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Verso.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -530,7 +534,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.Verso;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -548,11 +552,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -569,11 +573,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -589,10 +593,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -608,10 +612,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 5.1;
+				MARKETING_VERSION = 5.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -664,6 +668,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		B0E5C0DE000000000000000C /* XCLocalSwiftPackageReference "Packages/LlamaRuntime" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/LlamaRuntime;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		B0E5C0DE0000000000000007 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -693,6 +704,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B0E5C0DE0000000000000008 /* XCRemoteSwiftPackageReference "xn-ptts" */;
 			productName = ptts;
+		};
+		B0E5C0DE000000000000000D /* llama */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = llama;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

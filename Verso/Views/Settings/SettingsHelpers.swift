@@ -283,8 +283,8 @@ struct SoftDropdownMenu<MenuContent: View>: View {
     }
 }
 
-/// „Erweitert“-Bereich der Einstellungsseiten: standardmäßig offen, damit nichts versteckt ist;
-/// ein- oder ausgeklappt merkt sich Verso je Bereich.
+/// „Erweitert“-Bereich der Einstellungsseiten: standardmäßig offen, damit nichts versteckt ist
+/// (`isInitiallyExpanded: false` für Optionales, dessen Untertitel den Stand nennt). Verso merkt sich den Zustand je Bereich.
 struct SettingsDisclosureSection<Content: View>: View {
     let title: String
     var subtitle: String? = nil
@@ -296,14 +296,14 @@ struct SettingsDisclosureSection<Content: View>: View {
     @Environment(\.settingsHighlightSection) private var highlightSection
 
     init(title: String, subtitle: String? = nil, icon: String = "slider.horizontal.2.square", tint: Color = DS.Accent.indigo,
-         help: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+         help: String? = nil, isInitiallyExpanded: Bool = true, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
         self.tint = tint
         self.help = help
         self.content = content
-        _isExpanded = AppStorage(wrappedValue: true, "settingsSection." + title)
+        _isExpanded = AppStorage(wrappedValue: isInitiallyExpanded, "settingsSection." + title)
     }
 
     private var headerHelp: String {

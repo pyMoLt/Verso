@@ -23,7 +23,8 @@ extension ChatViewModel {
 
     /// Denken laut Arbeitsweise. Eine eigene Einstellung des Modells geht vor; nil = der Server entscheidet.
     func defaultThinking(for profile: EndpointProfile?) -> ThinkingMode? {
-        asksWithoutThinking || modesWithoutThinking.contains(answerMode(for: profile)) ? .off : nil
+        if profile?.serverDefaultsOnly == true { return nil }
+        return asksWithoutThinking || modesWithoutThinking.contains(answerMode(for: profile)) ? .off : nil
     }
 
     func setThinking(_ on: Bool, for mode: AnswerMode) {

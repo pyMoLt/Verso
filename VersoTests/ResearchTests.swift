@@ -148,7 +148,7 @@ final class ResearchTests: XCTestCase {
 
     func testRerankResponseParsing() throws {
         let data = Data(#"{"results":[{"index":1,"relevance_score":0.9},{"index":0,"relevance_score":0.2}]}"#.utf8)
-        XCTAssertEqual(try OMLXReranker.parse(data, count: 2), [0.2, 0.9])
+        XCTAssertEqual(try ServerReranker.parse(data, count: 2), [0.2, 0.9])
     }
 
     func testMCPMessageFromSSE() throws {

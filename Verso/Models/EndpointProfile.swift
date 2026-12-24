@@ -204,6 +204,9 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
     var thinkingMode: ThinkingMode = .serverDefault
     /// Maximale Denk-Tokens bei `thinkingMode == .on` (nil = unbegrenzt). oMLX: `thinking_budget`.
     var thinkingBudget: Int? = nil
+    /// Nur Server-Standard: Verso schickt keine eigenen Modellwerte (Sampling, Denken, Zusatzparameter).
+    /// Die Werte bleiben gespeichert und gelten wieder, sobald der Schalter aus ist.
+    var serverDefaultsOnly = false
 
     var effectiveRequestTimeout: TimeInterval {
         if let requestTimeout, requestTimeout >= 10 { return requestTimeout }
@@ -248,13 +251,14 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
         requestTimeout = other.requestTimeout
         thinkingMode = other.thinkingMode
         thinkingBudget = other.thinkingBudget
+        serverDefaultsOnly = other.serverDefaultsOnly
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, baseURL, apiKey, model, params, isRemote, contextSizeOverride
         case provider, useNativeMetricsEndpoint, backgroundJobModel
         case lmStudioModelId, backgroundJobModelLMStudioId, requestTimeout
-        case thinkingMode, thinkingBudget
+        case thinkingMode, thinkingBudget, serverDefaultsOnly
     }
 
     init(from decoder: Decoder) throws {
@@ -273,6 +277,7 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
         requestTimeout = try c.decodeIfPresent(Double.self, forKey: .requestTimeout)
         thinkingMode = try c.decodeIfPresent(ThinkingMode.self, forKey: .thinkingMode) ?? .serverDefault
         thinkingBudget = try c.decodeIfPresent(Int.self, forKey: .thinkingBudget)
+        serverDefaultsOnly = (try? c.decodeIfPresent(Bool.self, forKey: .serverDefaultsOnly)) ?? false
         // Migration: useNativeMetricsEndpoint (Bool) → provider (EndpointProvider)
         if let prov = try c.decodeIfPresent(EndpointProvider.self, forKey: .provider) {
             provider = prov
@@ -303,6 +308,7 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(requestTimeout, forKey: .requestTimeout)
         try c.encode(thinkingMode, forKey: .thinkingMode)
         try c.encodeIfPresent(thinkingBudget, forKey: .thinkingBudget)
+        if serverDefaultsOnly { try c.encode(true, forKey: .serverDefaultsOnly) }
     }
 
     static func looksLikeLoopback(_ url: String) -> Bool {
@@ -320,27 +326,17 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
     /// Empfohlenes Standardmodell (Chat + Vision) auf oMLX.
     static let recommendedOMLXModel = "Qwen3.6-35B-A3B-oQ4e-mtp"
 
-    /// Qwen-3.x-Empfehlung mit Thinking: T 0.6, top_p 0.95, top_k 20.
-    static let qwenThinkingParams = ModelParams(temperature: 0.6, topP: 0.95, topK: 20)
-
-    /// „oMLX lokal“: oMLX auf diesem Mac. Hintergrund-Jobs nutzen das Hauptmodell.
+    /// „oMLX lokal“: oMLX auf diesem Mac. Hintergrund-Jobs nutzen das Hauptmodell. Vorlagen setzen keine
+    /// Modellwerte: Bis der Nutzer etwas einstellt, gilt der Standard des Servers.
     static func omlxLocal() -> EndpointProfile {
-        var p = EndpointProfile(name: "oMLX lokal", baseURL: "http://127.0.0.1:8072",
-                                model: recommendedOMLXModel, params: qwenThinkingParams,
-                                isRemote: false, provider: .omlx)
-        p.thinkingMode = .on
-        p.thinkingBudget = 4_096
-        return p
+        EndpointProfile(name: "oMLX lokal", baseURL: "http://127.0.0.1:8072",
+                        model: recommendedOMLXModel, isRemote: false, provider: .omlx)
     }
 
     /// „oMLX remote“: oMLX auf einem anderen Rechner im Netzwerk (z. B. per Tailscale-Hostname).
     static func omlxRemote(host: String = "server") -> EndpointProfile {
-        var p = EndpointProfile(name: "oMLX remote", baseURL: "http://\(host):8072",
-                                model: recommendedOMLXModel, params: qwenThinkingParams,
-                                isRemote: true, provider: .omlx)
-        p.thinkingMode = .on
-        p.thinkingBudget = 4_096
-        return p
+        EndpointProfile(name: "oMLX remote", baseURL: "http://\(host):8072",
+                        model: recommendedOMLXModel, isRemote: true, provider: .omlx)
     }
 
     // MARK: - Schnell-Presets

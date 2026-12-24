@@ -54,6 +54,17 @@ nonisolated enum ResearchSource: String, Codable, CaseIterable, Identifiable, Se
         }
     }
 
+    /// Fachdatenbanken führen ihre Texte auf Englisch; deutsche Anfragen finden dort fast nichts.
+    var searchesInEnglish: Bool {
+        switch self {
+        case .europePMC, .pubmed, .arxiv, .stackExchange, .openAlex, .semanticScholar, .medlinePlus, .openFDA: true
+        case .searxng, .wikipedia, .exa, .brave: false
+        }
+    }
+
+    /// Findet nur Texte mit allen Wörtern der Anfrage: Lange Anfragen gehen leer aus und werden gekürzt wiederholt.
+    var needsAllWords: Bool { ![.searxng, .exa, .brave].contains(self) }
+
     var systemImage: String {
         switch self {
         case .searxng:       return "magnifyingglass"
@@ -91,9 +102,9 @@ nonisolated enum ResearchSource: String, Codable, CaseIterable, Identifiable, Se
 
 /// Reranker-Modus für das Absatz-Ranking.
 nonisolated enum RerankerMode: String, Codable, CaseIterable, Sendable {
-    /// Nur Keyword-Relevanz (BM25).
+    /// Nur Stichwörter (BM25).
     case off
-    /// Reranker nutzen, wenn erreichbar – bei Fehler oder Timeout BM25-Reihenfolge.
+    /// Reranker nutzen, wenn einer gewählt und erreichbar ist – sonst nach Stichwörtern.
     case auto
 
     var label: String {
@@ -104,12 +115,17 @@ nonisolated enum RerankerMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Wo der Reranker läuft.
+nonisolated enum RerankerPlace: String, Codable, CaseIterable, Sendable {
+    case mac, server
+}
+
 /// Alle Einstellungen der Websuche. Als ein Codable-Block in settings.json gespeichert –
 /// neue Felder brauchen nur einen Default in `init(from:)`.
 nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
     var enabledSources: Set<ResearchSource> = [.searxng, .wikipedia, .pubmed, .arxiv, .stackExchange, .exa]
-    /// Version der Standard-Quellen. Ab 2: PubMed an, Europe PMC aus.
-    static let currentSourceDefaultsVersion = 2
+    /// Version der Standardwerte. Ab 2: PubMed an, Europe PMC aus. Ab 3: halb so viele Kandidaten für den Reranker.
+    static let currentSourceDefaultsVersion = 3
     var sourceDefaultsVersion = ResearchSettings.currentSourceDefaultsVersion
 
     // Zuverlässigkeit
@@ -139,12 +155,16 @@ nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
 
     // Reranker
     var rerankerMode: RerankerMode = .auto
-    var rerankerModel: String = "Qwen3-Reranker-0.6B-8bit-mlx"
-    /// oMLX-Profil, über das gerankt wird (nil = aktives Profil, falls oMLX, sonst erstes oMLX-Profil).
+    var rerankerPlace: RerankerPlace = .mac
+    /// Reranker auf diesem Mac; `nil` = keiner gewählt.
+    var localReranker: LocalRerankerID?
+    /// Reranker auf dem Server; leer = keiner gewählt.
+    var rerankerModel: String = ""
+    /// Server, über den gerankt wird (nil = derselbe wie beim Hauptmodell).
     var rerankerProfileID: UUID? = nil
     var rerankerTimeout: Double = 8
-    /// Kandidaten-Fenster für den Reranker (Top-N BM25 an Reranker übergeben).
-    var rerankerWindow: Int = 60
+    /// So viele Absätze der Vorauswahl beurteilt der Reranker.
+    var rerankerWindow: Int = 30
 
     // Quellen-Details
     var wikipediaLanguage: String = "de"
@@ -208,7 +228,7 @@ nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabledSources, resultsPerSource, fullTextPages, fetchTimeout, maxDownloadMB
         case passageChars, maxPassages, maxPassagesPerSource, tokenBudget
-        case rerankerMode, rerankerModel, rerankerProfileID, rerankerTimeout, rerankerWindow
+        case rerankerMode, rerankerPlace, localReranker, rerankerModel, rerankerProfileID, rerankerTimeout, rerankerWindow
         case wikipediaLanguage, stackExchangeSites, exaMinWebResults, exaResults
         case trustedDomains, goodDomains, blockedDomains, cacheMinutes, apiContactEmail, imagesEnabled
         case sourceDefaultsVersion, sourceBudgetSeconds, sourcePauseMinutes, searxngTimeout, earlyFinishHits
@@ -230,6 +250,9 @@ nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
         tokenBudget = try c.decodeIfPresent(Int.self, forKey: .tokenBudget) ?? d.tokenBudget
         rerankerMode = try c.decodeIfPresent(RerankerMode.self, forKey: .rerankerMode) ?? d.rerankerMode
         rerankerModel = try c.decodeIfPresent(String.self, forKey: .rerankerModel) ?? d.rerankerModel
+        // Ältere Fassungen kannten nur den Server.
+        rerankerPlace = (try? c.decodeIfPresent(RerankerPlace.self, forKey: .rerankerPlace)) ?? (rerankerModel.isEmpty ? .mac : .server)
+        localReranker = try? c.decodeIfPresent(LocalRerankerID.self, forKey: .localReranker)
         rerankerProfileID = try c.decodeIfPresent(UUID.self, forKey: .rerankerProfileID)
         rerankerTimeout = try c.decodeIfPresent(Double.self, forKey: .rerankerTimeout) ?? d.rerankerTimeout
         rerankerWindow = try c.decodeIfPresent(Int.self, forKey: .rerankerWindow) ?? d.rerankerWindow
@@ -253,6 +276,7 @@ nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
             enabledSources.remove(.europePMC)
             enabledSources.insert(.pubmed)
         }
+        if version < 3, rerankerWindow == 60 { rerankerWindow = d.rerankerWindow }
         sourceDefaultsVersion = Self.currentSourceDefaultsVersion
     }
 
@@ -268,6 +292,8 @@ nonisolated struct ResearchSettings: Codable, Equatable, Sendable {
         try c.encode(maxPassagesPerSource, forKey: .maxPassagesPerSource)
         try c.encode(tokenBudget, forKey: .tokenBudget)
         try c.encode(rerankerMode, forKey: .rerankerMode)
+        try c.encode(rerankerPlace, forKey: .rerankerPlace)
+        try c.encodeIfPresent(localReranker, forKey: .localReranker)
         try c.encode(rerankerModel, forKey: .rerankerModel)
         try c.encodeIfPresent(rerankerProfileID, forKey: .rerankerProfileID)
         try c.encode(rerankerTimeout, forKey: .rerankerTimeout)

@@ -28,3 +28,7 @@ backups/
 *.sb
 *.profraw
 __pycache__/
+
+# Selbst gebautes llama.cpp (scripts/build-llama.sh); Xcode lädt sonst das ZIP aus den Releases
+Packages/LlamaRuntime/*.xcframework
+Packages/LlamaRuntime/*.zip

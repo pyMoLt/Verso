@@ -43,6 +43,8 @@ struct VoiceGalleryView: View {
     }
 
     var body: some View {
+        // Einmal für alle Karten: Die Suche nach der aktuellen Stimme fragt macOS nach seiner ganzen Liste.
+        let current = chosen ?? selected?.id
         settingsSection(icon: "person.wave.2.fill", title: L("Stimmen"), tint: DS.Accent.indigo) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 ViewThatFits(in: .horizontal) {
@@ -52,7 +54,7 @@ struct VoiceGalleryView: View {
                 if scope == .all { filters }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210 * max(1, scale)), spacing: DS.Space.s, alignment: .top)], spacing: DS.Space.s) {
                     ForEach(visible) { entry in
-                        VoiceCard(entry: entry, state: state(entry.voice), isSelected: (chosen ?? selected?.id) == entry.id,
+                        VoiceCard(entry: entry, state: state(entry.voice), isSelected: current == entry.id,
                                   isOnThisMac: isOnThisMac(entry.voice), isPlaying: player.playing == entry.id,
                                   canPlay: VoiceSamplePlayer.canPlay(entry.voice),
                                   play: { player.toggle(entry.voice) }, choose: { choose(entry.voice) })

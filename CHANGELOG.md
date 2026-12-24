@@ -2,6 +2,33 @@
 
 All notable changes to Verso. Up to version 4 the app was called LernAssist.
 
+## 5.1.1
+
+Web research finds better sources, and Verso leaves more decisions to your server.
+
+### Added
+
+- **Rerankers on your Mac**: six small models check which passages really fit your question. Download, switch and delete them in *Settings → Models → Model & AI → Helper models*. The recommended one needs 164 MB and about a tenth of a second per search. A reranker on a server works too, not only with oMLX.
+- **A server for each job**: background tasks and reranking use the main model's server by default, or any other server you have set up. If the background server doesn't answer, the main model takes over.
+- **Server defaults only**: a switch per server that sends no model values of Verso's own.
+- **Custom request fields** per model, for servers and models with parameters Verso doesn't know.
+
+### Changed
+
+- **New preselection for web research**: Verso searches in the language of your question and in English, so PubMed, arXiv and other databases now find something. Page titles count, ads and shop pages are dropped, and long pages no longer crowd out others.
+- Searches that are too long for a source are repeated with fewer words.
+- Nothing set means nothing sent: temperature, thinking and the other model settings now apply to every request, including background tasks. New oMLX profiles start with the server's defaults.
+- If a server rejects a parameter, Verso asks once more without the optional ones and tells you.
+- Thinking for *Explain text* can be changed. It stays off by default, so the explanation appears right away.
+
+### Fixed
+
+- A reranker that isn't available is now shown in the search step. Before, Verso silently sorted by keywords.
+- The temperature slider no longer shows a value when none is set.
+- *All voices* in the read-aloud settings opens without a pause.
+- A chat no longer looks empty after a message with tens of thousands of words.
+- The buttons below an answer move to a second line in narrow windows instead of being squeezed.
+
 ## 5.1.0
 
 Verso can now sit on top of any document.

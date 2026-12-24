@@ -77,6 +77,8 @@ extension ChatViewModel {
         settings.workspaceResetOnArchive = workspaceResetOnArchive
         settings.defaultAnswerMode = defaultAnswerMode
         settings.modesWithoutThinking = modesWithoutThinking
+        settings.backgroundProfileID = backgroundProfileID
+        settings.explainThinking = explainThinking
         settings.workspaceUnusedDays = workspaceUnusedDays
         settings.pythonPlotDpi = pythonPlotDpi
         settings.documentCacheDuration = documentCacheDuration
@@ -232,6 +234,8 @@ extension ChatViewModel {
         workspaceResetOnArchive = s.workspaceResetOnArchive
         defaultAnswerMode = s.defaultAnswerMode
         modesWithoutThinking = s.modesWithoutThinking
+        backgroundProfileID = s.backgroundProfileID
+        explainThinking = s.explainThinking
         workspaceUnusedDays = s.workspaceUnusedDays
         pythonPlotDpi = s.pythonPlotDpi
         documentCacheDuration = s.documentCacheDuration
@@ -472,6 +476,8 @@ extension ChatViewModel {
         guard profiles.count > 1 else { return } // immer mindestens ein Profil behalten
         profiles.removeAll(where: { $0.id == id })
         if fallbackProfileID == id { fallbackProfileID = nil }
+        if backgroundProfileID == id { backgroundProfileID = nil }
+        if research.rerankerProfileID == id { research.rerankerProfileID = nil }
         if activeProfileID == id { activeProfileID = profiles.first?.id }
         KeychainStore.deleteAPIKey(forProfileID: id) // Schlüsselbund-Eintrag mit entfernen
         saveSettings() // strukturelle Änderungen sofort persistieren

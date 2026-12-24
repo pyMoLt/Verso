@@ -278,13 +278,15 @@ struct MessageBubble: View, Equatable {
                     // Aktionsleiste: immer sichtbar, bei älteren Antworten zurückgenommen. So steht
                     // unter einer Antwort keine leere Lücke, und nichts springt beim Überfahren.
                     if !isStreaming {
-                        HStack(spacing: DS.Space.s) {
+                        // Reicht die Breite nicht, rückt der Rest in die nächste Zeile, statt dass die Knöpfe zerreißen.
+                        FlowRow {
                             suggestionChips
                             messageActions
                                 .opacity(isHovered || canRegenerate ? 1.0 : 0.45)
                                 .animation(.easeOut(duration: 0.14), value: isHovered)
-                            Spacer()
                         }
+                        .padding(.leading, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else if !embedded && isStreaming && message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             && message.thinking != nil {
@@ -425,7 +427,6 @@ struct MessageBubble: View, Equatable {
     // MARK: – Dezente, fließende Aktionsleiste unter einer Antwort (Design 2.0)
     private var messageActions: some View {
         messageActionsRow(compact: true)
-        .padding(.leading, 2)
     }
 
     /// Reine Quizkarten-Nachricht (ohne Text) – dort merkt die Karte selbst.
@@ -532,7 +533,7 @@ struct MessageBubble: View, Equatable {
         let hasGaps = !(message.explainFeedback?.gaps.isEmpty ?? true)
         let followUps = chatViewModel.guidedFollowUps(for: message)
         if suggestsPlan || hasGaps || message.stopNote != nil || !followUps.isEmpty {
-            HStack(spacing: DS.Space.s) {
+            Group {
                 if let note = message.stopNote {
                     Button { chatViewModel.continueAnswer(messageId: message.id) } label: { Label(L("Weitermachen"), systemImage: "arrow.right.circle") }
                         .help(note == .truncated ? L("Die Antwort hat ihre Höchstlänge erreicht") : L("Das Limit für Werkzeug-Schritte ist erreicht"))
@@ -560,7 +561,6 @@ struct MessageBubble: View, Equatable {
                 }
             }
             .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent))
-            .padding(.leading, 2)
         }
     }
 

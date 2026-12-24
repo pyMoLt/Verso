@@ -13,7 +13,7 @@ extension ChatViewModel {
     /// stillschweigend zu verwerfen – sonst "sieht" z.B. das Quiz/die Karteikarten nichts von den
     /// Screenshots, obwohl der Chat-Kontext primär aus Bildern bestehen kann (Kernfunktion der App).
     /// - Parameter useBackgroundJobModel: true für reine Hintergrund-Jobs (Titel, Zusammenfassung) –
-    ///   nutzt dann `profile.backgroundJobModel` (falls gesetzt) statt des vollen Chat-Modells und
+    ///   nutzt dann Server und Modell der Hintergrundaufgaben statt des vollen Chat-Modells und
     ///   wendet bei aktivem `disableThinkingForBackgroundJobs` die Best-effort-"No Thinking"-
     ///   Modifikatoren an. Bewusst NICHT für Quiz/Karteikarten-Generierung genutzt, da dort die
     ///   inhaltliche Qualität (korrekte Fragen/Antworten) wichtiger ist als Geschwindigkeit.
@@ -38,13 +38,45 @@ extension ChatViewModel {
                              maxTokens: Int? = nil,
                              jsonSchema: (name: String, schema: [String: Any])? = nil) async -> String? {
         lastInvisiblePromptError = nil
-        guard let profile = activeProfile else {
+        guard let main = activeProfile else {
             AppLog.chat.error("sendInvisiblePrompt: kein Endpunkt konfiguriert")
             lastInvisiblePromptError = L("kein Endpunkt eingerichtet")
             return nil
         }
+        // Eigener Server oder eigenes Modell für den Hintergrund: Klappt es dort nicht, übernimmt das Hauptmodell.
+        if useBackgroundJobModel {
+            let helper = backgroundProfile(for: main)
+            if helper.id != main.id || ChatRequestBuilder(profile: helper).model(for: .background(useBackgroundModel: true, disableThinking: false)) != main.model {
+                if await isReachable(helper, comparedTo: main),
+                   let text = await invisiblePrompt(prompt, context: context, imageBase64: imageBase64, profile: helper, helperModel: true,
+                                                    withoutThinking: disableThinkingForBackgroundJobs, maxTokens: maxTokens, jsonSchema: jsonSchema) {
+                    return text
+                }
+                if Task.isCancelled { return nil }
+                AppLog.chat.info("Hintergrundmodell ohne Antwort, Hauptmodell übernimmt")
+                lastInvisiblePromptError = nil
+            }
+        }
+        return await invisiblePrompt(prompt, context: context, imageBase64: imageBase64, profile: main, helperModel: false,
+                                     withoutThinking: useBackgroundJobModel && disableThinkingForBackgroundJobs,
+                                     maxTokens: maxTokens, jsonSchema: jsonSchema)
+    }
 
-        let applyNoThink = useBackgroundJobModel && disableThinkingForBackgroundJobs
+    /// Profil der Hintergrundaufgaben: der gewählte Server, sonst der des Hauptmodells.
+    func backgroundProfile(for main: EndpointProfile) -> EndpointProfile {
+        profiles.first { $0.id == backgroundProfileID } ?? main
+    }
+
+    /// Ein anderer Server wird vorher kurz gefragt: Ist er aus, soll niemand auf einen langen Timeout warten.
+    private func isReachable(_ helper: EndpointProfile, comparedTo main: EndpointProfile) async -> Bool {
+        guard helper.id != main.id else { return true }
+        return (try? await EndpointManager.fetchProviderModels(for: helper)) != nil
+    }
+
+    private func invisiblePrompt(_ prompt: String, context: [ChatMessage], imageBase64: String?, profile: EndpointProfile,
+                                 helperModel: Bool, withoutThinking: Bool, maxTokens: Int?,
+                                 jsonSchema: (name: String, schema: [String: Any])?) async -> String? {
+        let applyNoThink = withoutThinking && !profile.serverDefaultsOnly
         let effectivePrompt = applyNoThink ? prompt + "\n/no_think" : prompt
 
         var messages: [[String: Any]] = context.map { msg in
@@ -65,7 +97,7 @@ extension ChatViewModel {
         }
 
         let builder = ChatRequestBuilder(profile: profile)
-        let purpose = ChatRequestBuilder.Purpose.background(useBackgroundModel: useBackgroundJobModel,
+        let purpose = ChatRequestBuilder.Purpose.background(useBackgroundModel: helperModel,
                                                             disableThinking: applyNoThink)
         let request: URLRequest
         do {
@@ -85,7 +117,7 @@ extension ChatViewModel {
         // Hauptmodell – kein zweites Laden, kein versehentliches Entladen danach.
         let manager = LMStudioModelManager.shared
         var lmsInstanceId: String?
-        let hasSeparateBackgroundModel = builder.model(for: purpose) != profile.model
+        let hasSeparateBackgroundModel = helperModel && (builder.model(for: purpose) != profile.model || profile.id != activeProfileID)
         if hasSeparateBackgroundModel && manager.isLMStudioLocal(profile: profile) {
             let lmsModelId = manager.effectiveLMStudioModelId(profile: profile, useBackground: true)
             lmsInstanceId = await manager.acquire(modelId: lmsModelId, baseURL: profile.baseURL, apiKey: profile.apiKey)

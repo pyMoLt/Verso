@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Streamt Chat-Completions über `URLSession.bytes` und liefert einheitliche `LLMEvent`s.
 ///
@@ -16,12 +17,7 @@ nonisolated enum LLMClient {
         AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 do {
-                    let (bytes, response) = try await session.bytes(for: request)
-                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                        let body = try await readPrefix(of: bytes, limit: 8_192)
-                        throw EndpointManager.EndpointError.httpError(http.statusCode,
-                                                                      message: serverMessage(fromBody: body))
-                    }
+                    let bytes = try await acceptedBytes(for: request, session: session)
 
                     var parser = StreamEventParser(format: format)
                     if buffered {
@@ -56,7 +52,14 @@ nonisolated enum LLMClient {
 
     /// Nicht-streamender Request: liefert den Antworttext oder wirft mit Servermeldung.
     static func complete(_ request: URLRequest, session: URLSession = .shared) async throws -> String {
-        let (data, response) = try await session.data(for: request)
+        var (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, rejectsParameters(http.statusCode),
+           let reduced = ChatRequestBuilder.withoutOptionalParameters(request),
+           let second = try? await session.data(for: reduced.request),
+           let retried = second.1 as? HTTPURLResponse, (200...299).contains(retried.statusCode) {
+            (data, response) = second
+            reportDropped(reduced.dropped)
+        }
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw EndpointManager.EndpointError.httpError(
                 http.statusCode, message: serverMessage(fromBody: String(decoding: data.prefix(8_192), as: UTF8.self)))
@@ -71,6 +74,32 @@ nonisolated enum LLMClient {
             throw EndpointManager.EndpointError.parseError
         }
         return content
+    }
+
+    // MARK: Abgelehnte Parameter
+
+    /// Server entwickeln sich weiter, die App nicht zwingend: Lehnt einer die Anfrage als ungültig ab, geht sie
+    /// einmal nur mit den nötigen Feldern hinaus. Scheitert auch das, gilt der erste Fehler.
+    private static func acceptedBytes(for request: URLRequest, session: URLSession) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) else { return bytes }
+        let body = try await readPrefix(of: bytes, limit: 8_192)
+        if rejectsParameters(http.statusCode), let reduced = ChatRequestBuilder.withoutOptionalParameters(request),
+           let (second, retried) = try? await session.bytes(for: reduced.request),
+           let retried = retried as? HTTPURLResponse, (200...299).contains(retried.statusCode) {
+            reportDropped(reduced.dropped)
+            return second
+        }
+        throw EndpointManager.EndpointError.httpError(http.statusCode, message: serverMessage(fromBody: body))
+    }
+
+    private static func rejectsParameters(_ status: Int) -> Bool { status == 400 || status == 422 }
+
+    private static func reportDropped(_ names: [String]) {
+        AppLog.chat.info("Server lehnt Parameter ab, Anfrage ohne sie beantwortet: \(names.joined(separator: ", "), privacy: .public)")
+        Task { @MainActor in
+            NotificationCenter.default.post(name: .serverRejectedParameters, object: nil, userInfo: ["names": names])
+        }
     }
 
     // MARK: Hilfen

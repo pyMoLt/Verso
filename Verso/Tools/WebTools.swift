@@ -57,8 +57,8 @@ final class WebSearchTool: AppTool {
     let description = """
 Recherchiert im Web (SearXNG, Wikipedia, Fachdatenbanken) und liefert die relevantesten Textabsätze \
 mit Quellen [W1], [W2] …. Nutze es für Fakten, die du nicht sicher weißt, für Zahlen, Definitionen, \
-Leitlinien und aktuelle Informationen. Formuliere eine kurze, präzise Suchanfrage (3–8 Wörter, \
-Fachbegriffe). Zitiere die Belege in deiner Antwort mit [W#]. Belege können Abbildungen enthalten \
+Leitlinien und aktuelle Informationen. Formuliere eine kurze, präzise Suchanfrage (2–5 Fachbegriffe, \
+keine ganzen Sätze) und dieselbe auf Englisch für die Fachdatenbanken. Zitiere die Belege in deiner Antwort mit [W#]. Belege können Abbildungen enthalten \
 ([B#] mit Beschreibung) – hilft eine zur Erklärung, schreibe [B#] allein in eine Zeile, und zwar dort, wo du über \
 das Gezeigte sprichst (direkt vor oder nach dem Absatz, auf den sich das Bild bezieht); die App zeigt es dort an. \
 Nicht nutzen für einfache Rechnungen oder Dinge, die du sicher weißt. Führe keine redundanten Folgesuchen durch, sobald die benötigten Fakten vorliegen.
@@ -66,9 +66,10 @@ Nicht nutzen für einfache Rechnungen oder Dinge, die du sicher weißt. Führe k
     let parameters: [String: Any] = [
         "type": "object",
         "properties": [
-            "query": ["type": "string", "description": "Kurze Suchanfrage mit Fachbegriffen, z. B. „Fast Fourier Transform Algorithmus“ oder „Citratzyklus Regulation“"]
+            "query": ["type": "string", "description": "Kurze Suchanfrage in der Sprache der Frage, 2–5 Fachbegriffe, z. B. „Citratzyklus Regulation“"],
+            "query_en": ["type": "string", "description": "Dieselbe Suchanfrage auf Englisch, z. B. „citric acid cycle regulation“"],
         ],
-        "required": ["query"]
+        "required": ["query", "query_en"]
     ]
     var isEnabled: Bool = true
     var configuration = ResearchToolConfiguration()
@@ -80,11 +81,13 @@ Nicht nutzen für einfache Rechnungen oder Dinge, die du sicher weißt. Führe k
     }
 
     func run(arguments: String, sessionID: String?) async -> ToolResult {
-        let query = ToolArguments.string(ToolArguments.object(arguments), "query")
+        let values = ToolArguments.object(arguments)
+        let english = ToolArguments.string(values, "query_en")
+        let query = ToolArguments.string(values, "query").isEmpty ? english : ToolArguments.string(values, "query")
         guard !query.isEmpty else {
-            return .failure("Fehler: Ungültige Tool-Argumente – erwartet: {\"query\": \"...\"}.")
+            return .failure("Fehler: Ungültige Tool-Argumente – erwartet: {\"query\": \"...\", \"query_en\": \"...\"}.")
         }
-        let result = await configuration.pipeline().run(query)
+        let result = await configuration.pipeline().run(query, english: english)
         let status: [ToolArtifact] = (result.statuses.isEmpty ? [] : [.researchStatus(result.statuses)])
             + (result.phases.isEmpty ? [] : [.researchPhases(result.phases)])
         if result.passages.isEmpty, result.consultedSources.isEmpty || result.notes.count >= result.consultedSources.count {
@@ -202,9 +205,11 @@ direkt vor oder nach dem Absatz, auf den sich das Bild bezieht.
                 .map { $0 * PassageRanker.proseQuality($1) }
             if configuration.settings.rerankerMode == .auto, let reranker = configuration.reranker, !pieces.isEmpty {
                 let window = Array(pieces.indices.sorted { scores[$0] > scores[$1] }.prefix(max(1, configuration.settings.rerankerWindow)))
-                if let rerank = try? await reranker.scores(query: focus, documents: window.map { pieces[$0] }) {
+                // Findet der Reranker nichts Passendes, bleibt es bei den Stichwörtern.
+                if let rerank = try? await reranker.scores(query: focus, documents: window.map { pieces[$0] }),
+                   rerank.count == window.count, rerank.contains(where: { $0 >= EvidenceSelector.minimumRelevance }) {
                     var combined = Array(repeating: -1.0, count: pieces.count)
-                    for (position, index) in window.enumerated() { combined[index] = rerank[position] * PassageRanker.proseQuality(pieces[index]) }
+                    for (position, index) in window.enumerated() where rerank[position] >= EvidenceSelector.minimumRelevance { combined[index] = rerank[position] * PassageRanker.proseQuality(pieces[index]) }
                     scores = combined
                 }
             }

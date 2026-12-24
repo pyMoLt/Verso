@@ -271,7 +271,10 @@ final class OMLXProviderTests: XCTestCase {
         XCTAssertTrue(remote.isRemote)
         XCTAssertEqual(remote.baseURL, "http://studio:8072")
         XCTAssertEqual(remote.effectiveRequestTimeout, 300)
-        XCTAssertEqual(remote.thinkingMode, .on)
+        for profile in [local, remote] {
+            XCTAssertEqual(profile.params, .empty, "Vorlagen setzen keine Modellwerte")
+            XCTAssertEqual(profile.thinkingMode, .serverDefault)
+        }
     }
 
     func testThinkingOnSendsBudgetOnlyToOMLX() {

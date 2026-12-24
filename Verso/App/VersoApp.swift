@@ -951,6 +951,8 @@ extension Notification.Name {
     static let toggleSidebar              = Notification.Name("ToggleSidebar")
     static let showSidebar                = Notification.Name("ShowSidebar")
     static let findInChat                 = Notification.Name("FindInChat")
+    /// Der Server hat Parameter abgelehnt; `names` nennt die weggelassenen.
+    static let serverRejectedParameters   = Notification.Name("ServerRejectedParameters")
     static let appLanguageChanged         = Notification.Name("AppLanguageChanged")
     static let answerNowRequested         = Notification.Name("AnswerNowRequested")
     static let repairRequested            = Notification.Name("RepairRequested")

@@ -13,9 +13,12 @@ from extract import key_of
 TABS = {
     'EndpointsTabView': 'endpoints', 'ModelTabView': 'model', 'ModelsTabView': 'models',
     'LearningModeTabView': 'learning', 'SearchTabView': 'search', 'ToolsTabView': 'tools',
-    'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'data', 'WorkspaceStorageSection': 'data', 'DataSettingsView': 'data', 'AnswerModeSection': 'model',
+    'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'data', 'WorkspaceStorageSection': 'data', 'DataSettingsView': 'data', 'AnswerModeSection': 'model', 'HelperModelsSection': 'model',
     'AppearanceTabView': 'appearance', 'FeaturesTabView': 'features', 'MCPServersView': 'mcp', 'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription', 'OverlaySettingsView': 'overlay',
 }
+
+# Eigene Ansichten innerhalb eines aufklappbaren Abschnitts
+INSIDE = {'HelperModelsSection': 'Hilfsmodelle (optional)'}
 
 def block_end(s, start):
     """Ende des Blocks, der mit dem ersten '{' ab start beginnt."""
@@ -51,10 +54,10 @@ for name, tab in TABS.items():
         if title: sections.append((m.start(), block_end(s, m.end()), title))
     def section_of(pos):
         inner = [t for (a, b, t) in sections if a < pos < b]
-        return inner[-1] if inner else None
-    for m in re.finditer(r'\b(SettingsRow\(\s*title:|settingsSection\(icon:\s*"[^"]*",\s*title:|labeledField\(|SettingsDisclosureSection\(\s*title:)', s):
+        return inner[-1] if inner else INSIDE.get(name)
+    for m in re.finditer(r'\b(SettingsRow\(\s*title:|settingsSection\(icon:\s*"[^"]*",\s*title:|labeledField\(|HelperHeading\(text:|SettingsDisclosureSection\(\s*title:)', s):
         title = literal_after(s, m.end())
-        if not title or '%@' in title: continue
+        if not title or '%@' in title or title == 'Server': continue
         subtitle = None
         sub = re.compile(r'\)?\s*,\s*subtitle:').match(s, m.end() + 0)
         rest = s[m.end():m.end() + 2000]

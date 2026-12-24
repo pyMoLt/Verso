@@ -400,6 +400,11 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
     @Published var defaultAnswerMode: AnswerMode = .agentic
     /// Arbeitsweisen, in denen das Modell nicht denken soll (Standard: überall an).
     @Published var modesWithoutThinking: [AnswerMode] = []
+    /// Server der Hintergrundaufgaben; `nil` = derselbe wie beim Hauptmodell.
+    @Published var backgroundProfileID: UUID?
+    /// Denken bei „Text erklären“; `.serverDefault` = wie beim Modell eingestellt.
+    @Published var explainThinking: ThinkingMode = .off
+    var rejectedParametersObserver: NSObjectProtocol?
     /// Modell, bei dem Werkzeuge gerade wiederholt scheitern – der Chat schlägt dann „Geführt“ vor.
     @Published var toolTroubleModel: String?
     /// Fragen in Folge, in denen kein Werkzeug gelang (je Modell; nur diese Sitzung).
@@ -502,6 +507,8 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
         // Ebenfalls willSet: erst im nächsten Runloop-Durchlauf lesen, sonst trifft es das alte Profil.
         contextWindowCancellable = $activeProfileID.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             self?.refreshContextWindowForActiveProfile()
+            // Der Reranker läuft standardmäßig auf dem Server des Hauptmodells.
+            self?.syncResearchConfiguration()
         }
 
         // LM Studio: beim Start abgleichen, welche Modelle dort schon laufen (z.B. aus einer
@@ -627,6 +634,8 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             changedSignal($workspaceResetOnArchive),
             changedSignal($defaultAnswerMode),
             changedSignal($modesWithoutThinking),
+            changedSignal($backgroundProfileID),
+            changedSignal($explainThinking),
             changedSignal($workspaceUnusedDays),
             changedSignal($pythonPlotDpi),
             changedSignal($documentCacheDuration),
@@ -669,10 +678,19 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 self?.saveSettings()
+                self?.syncResearchConfiguration()
             }
     }
 
     func setupTerminationFlush() {
+        rejectedParametersObserver = NotificationCenter.default.addObserver(
+            forName: .serverRejectedParameters, object: nil, queue: .main
+        ) { [weak self] note in
+            let names = (note.userInfo?["names"] as? [String] ?? []).joined(separator: ", ")
+            MainActor.assumeIsolated {
+                self?.showTransientStatus(L("Der Server lehnt Zusatzwerte ab und hat ohne sie geantwortet: \(names)"))
+            }
+        }
         terminationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -993,6 +1011,15 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             return
         }
         beginResponse(inSession: idx, profile: profile)
+    }
+
+    /// Kurzer Hinweis in der Statuszeile, der von selbst verschwindet.
+    func showTransientStatus(_ status: String, seconds: Double = 10) {
+        backgroundJobStatus = status
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if backgroundJobStatus == status { backgroundJobStatus = nil }
+        }
     }
 
     /// Texterkennung vor der Antwort. Die Antwort gilt in der Zeit schon als laufend: Weitere Fragen

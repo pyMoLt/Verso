@@ -17,6 +17,8 @@ nonisolated struct ResearchPhaseTiming: Codable, Equatable, Sendable {
     enum Phase: String, Codable, Sendable { case sources, fullText, rerank, images }
     var phase: Phase
     var seconds: Double
+    /// Der Schritt ist fehlgeschlagen; die Suche ging ohne ihn weiter.
+    var failed: Bool?
 }
 
 nonisolated struct ResearchResult: Equatable, Sendable {
@@ -63,7 +65,7 @@ nonisolated struct ResearchResult: Equatable, Sendable {
 /// Quellen parallel (SearXNG, Wikipedia, Europe PMC, arXiv, Stack Exchange)
 ///  → Exa-MCP nur, wenn zu wenige Web-Treffer kamen
 ///  → Sperrliste + Dedup → Volltext der besten Webseiten (WebFetcher + ContentExtractor)
-///  → Absätze → Keyword-Filter + BM25 → optional Reranker (Qwen3-Reranker über oMLX)
+///  → Absätze → Vorauswahl nach Stichwörtern (`EvidenceSelector`) → optional Reranker (auf dem Mac oder dem Server)
 ///  → Top-Absätze (max. pro Quelle, Token-Budget) als [W#]-Belege
 /// ```
 nonisolated struct WebResearchPipeline: Sendable {
@@ -89,13 +91,16 @@ nonisolated struct WebResearchPipeline: Sendable {
         var images: [PageImage]
     }
 
-    func run(_ rawQuery: String) async -> ResearchResult {
-        let query = String(rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+    /// `english`: dieselbe Anfrage auf Englisch, für die Fachdatenbanken.
+    func run(_ rawQuery: String, english rawEnglish: String? = nil) async -> ResearchResult {
+        func clean(_ text: String) -> String { String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)) }
+        let query = clean(rawQuery)
+        let english = rawEnglish.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         var notes: [String] = []
         var phases: [ResearchPhaseTiming] = []
         var phaseStart = Date()
-        func endPhase(_ phase: ResearchPhaseTiming.Phase) {
-            phases.append(ResearchPhaseTiming(phase: phase, seconds: Date().timeIntervalSince(phaseStart)))
+        func endPhase(_ phase: ResearchPhaseTiming.Phase, failed: Bool = false) {
+            phases.append(ResearchPhaseTiming(phase: phase, seconds: Date().timeIntervalSince(phaseStart), failed: failed ? true : nil))
             phaseStart = Date()
         }
         let sources = sourceOverride ?? defaultSources(including: false)
@@ -132,7 +137,7 @@ nonisolated struct WebResearchPipeline: Sendable {
                 group.addTask {
                     let start = Date()
                     do {
-                        let found = try await source.search(query, limit: settings.resultsPerSource)
+                        let found = try await search(source, query: query, english: english)
                         return .finished(source.id, .success(found), Date().timeIntervalSince(start))
                     } catch {
                         return .finished(source.id, .failure(error), Date().timeIntervalSince(start))
@@ -261,8 +266,10 @@ nonisolated struct WebResearchPipeline: Sendable {
         var unique = Array(byKey.values)
         let queryTokens = PassageRanker.tokens(query)
 
-        // 4. Volltexte für die besten Webtreffer ohne mitgelieferten Text
-        let needText = unique.enumerated().filter { $0.element.blocks == nil }
+        // 4. Volltexte für die besten Webtreffer ohne mitgelieferten Text; Shop-Seiten lohnen keinen Abruf
+        let needText = unique.enumerated().filter {
+            $0.element.blocks == nil && !PassageRanker.isAdvertising($0.element.title + " " + $0.element.snippet, ignoring: Set(queryTokens))
+        }
         let snippetScores = PassageRanker.bm25(documents: needText.map { PassageRanker.tokens($0.element.title + " " + $0.element.snippet) },
                                                query: queryTokens)
         let fetchOrder = needText.indices.sorted {
@@ -290,13 +297,14 @@ nonisolated struct WebResearchPipeline: Sendable {
         if !fetchOrder.isEmpty { endPhase(.fullText) }
 
         // 5. Absätze bilden (ohne Volltext: Snippet als Mini-Absatz)
-        struct Candidate { let hit: SearchHit; let passage: Passage; let tokens: [String] }
-        var candidates: [Candidate] = []
+        var hitOf: [SearchHit] = []
+        var candidates: [EvidenceSelector.Candidate] = []
         for hit in unique {
             let blocks = hit.blocks ?? (hit.snippet.isEmpty ? [] : [hit.title + ": " + hit.snippet])
-            for (i, piece) in PassageRanker.split(blocks, target: settings.passageChars).enumerated() {
-                candidates.append(Candidate(hit: hit, passage: Passage(sourceKey: hit.key, index: i, text: piece),
-                                            tokens: PassageRanker.tokens(piece)))
+            for piece in PassageRanker.split(blocks, target: settings.passageChars) {
+                hitOf.append(hit)
+                candidates.append(.init(sourceKey: hit.key, title: hit.title, text: piece, isEnglish: usesEnglish(hit.source),
+                                        bonus: settings.tierBonus(of: hit.domain)))
             }
         }
         guard !candidates.isEmpty else {
@@ -304,59 +312,41 @@ nonisolated struct WebResearchPipeline: Sendable {
                                   statuses: statuses, phases: phases)
         }
 
-        // 6. Keyword-Relevanz: Die gesuchten Begriffe müssen wirklich vorkommen.
-        let lexical = PassageRanker.bm25(documents: candidates.map(\.tokens), query: queryTokens)
-        let minCoverage = queryTokens.count >= 3 ? 0.34 : 0.01
-        var window = candidates.indices.filter {
-            queryTokens.isEmpty || PassageRanker.coverage(of: candidates[$0].tokens, query: queryTokens) >= minCoverage
-        }
-        window.sort { lexical[$0] > lexical[$1] }
-        window = Array(window.prefix(max(1, settings.rerankerWindow)))
-        let topLexical = window.map { lexical[$0] }.max() ?? 1
+        // 6. Vorauswahl nach Stichwörtern
+        let shortlist = EvidenceSelector.shortlist(candidates, query: query, english: english, limit: settings.rerankerWindow)
 
         // 7. Optional Reranker
-        var rerankScores: [Double]? = nil
-        if settings.rerankerMode == .auto, let reranker, !window.isEmpty {
+        var relevance: [Double]? = nil
+        if settings.rerankerMode == .auto, let reranker, !shortlist.isEmpty {
             phaseStart = Date()
             do {
-                rerankScores = try await reranker.scores(query: query, documents: window.map { candidates[$0].passage.text })
+                relevance = try await judge(shortlist.map { candidates[$0.index] }, query: query, english: english, with: reranker)
             } catch {
-                notes.append(L("Reranker nicht verfügbar (\(UserFacingError.reason(error))) – Keyword-Relevanz genutzt"))
+                notes.append(L("Reranker nicht verfügbar (\(UserFacingError.reason(error))) – nach Stichwörtern sortiert"))
             }
-            endPhase(.rerank)
+            endPhase(.rerank, failed: relevance == nil)
         }
-
-        var scored: [(index: Int, score: Double)] = window.enumerated().map { position, index in
-            let normLexical = topLexical > 0 ? lexical[index] / topLexical : 0
-            let bonus = settings.tierBonus(of: candidates[index].hit.domain)
-            let prose = PassageRanker.proseQuality(candidates[index].passage.text)
-            if let rerankScores {
-                return (index, rerankScores[position] * prose + bonus + 0.1 * normLexical)
-            }
-            return (index, normLexical * prose + bonus)
-        }
-        scored.sort { $0.score > $1.score }
+        let scored = EvidenceSelector.order(shortlist, candidates: candidates, relevance: relevance)
 
         // 8. Auswahl: max. Absätze, max. pro Quelle, Token-Budget
         var chosen: [EvidencePassage] = []
         var perSource: [String: Int] = [:]
         var budget = settings.tokenBudget
         var numberBySource: [String: Int] = [:]
-        for (index, score) in scored {
+        for item in scored {
             if chosen.count >= settings.maxPassages { break }
-            let candidate = candidates[index]
-            let key = candidate.hit.key
+            let hit = hitOf[item.index], text = candidates[item.index].text
+            let key = hit.key
             if perSource[key, default: 0] >= settings.maxPassagesPerSource { continue }
-            let cost = PassageRanker.estimatedTokens(candidate.passage.text) + 30
+            let cost = PassageRanker.estimatedTokens(text) + 30
             if cost > budget { continue }
             budget -= cost
             perSource[key, default: 0] += 1
             // Gleiche Quelle → gleiche Belegnummer, damit Zitate eindeutig bleiben.
             let number = numberBySource[key] ?? (numberBySource.count + 1)
             numberBySource[key] = number
-            chosen.append(EvidencePassage(number: number, title: candidate.hit.title, url: candidate.hit.url,
-                                          domain: candidate.hit.domain, published: candidate.hit.published,
-                                          source: candidate.hit.source, text: candidate.passage.text, score: score))
+            chosen.append(EvidencePassage(number: number, title: hit.title, url: hit.url, domain: hit.domain, published: hit.published,
+                                          source: hit.source, text: text, score: item.score))
         }
         chosen.sort { $0.number != $1.number ? $0.number < $1.number : $0.score > $1.score }
 
@@ -391,7 +381,40 @@ nonisolated struct WebResearchPipeline: Sendable {
             }
         }
         return ResearchResult(query: query, passages: chosen, consultedSources: consulted.sorted { $0.rawValue < $1.rawValue },
-                              usedReranker: rerankScores != nil, notes: notes, images: images, statuses: statuses, phases: phases)
+                              usedReranker: relevance != nil, notes: notes, images: images, statuses: statuses, phases: phases)
+    }
+
+    private func usesEnglish(_ source: ResearchSource) -> Bool {
+        source.searchesInEnglish || (source == .wikipedia && settings.wikipediaLanguage == "en")
+    }
+
+    /// Fragt eine Quelle in ihrer Sprache. Findet sie nichts, weil die Anfrage zu lang ist, folgt eine kürzere.
+    private func search(_ source: SearchSource, query: String, english: String?) async throws -> [SearchHit] {
+        let own = usesEnglish(source.id) ? english ?? query : query
+        let found = try await source.search(own, limit: settings.resultsPerSource)
+        guard found.isEmpty, source.id.needsAllWords else { return found }
+        var asked = own
+        for count in [4, 2] {
+            let shorter = PassageRanker.shortened(own, to: count)
+            guard !shorter.isEmpty, shorter.count < asked.count, !Task.isCancelled else { continue }
+            asked = shorter
+            if let hits = try? await source.search(shorter, limit: settings.resultsPerSource), !hits.isEmpty { return hits }
+        }
+        return []
+    }
+
+    /// Werte des Rerankers in der Reihenfolge der Absätze. Jeder Absatz wird mit der Anfrage in seiner Sprache verglichen.
+    private func judge(_ passages: [EvidenceSelector.Candidate], query: String, english: String?, with reranker: Reranker) async throws -> [Double] {
+        var values = [Double](repeating: 0, count: passages.count)
+        for isEnglish in [false, true] {
+            let positions = passages.indices.filter { (passages[$0].isEnglish && english != nil) == isEnglish }
+            guard !positions.isEmpty else { continue }
+            let scores = try await reranker.scores(query: isEnglish ? english ?? query : query,
+                                                   documents: positions.map { passages[$0].title + "\n" + passages[$0].text })
+            guard scores.count == positions.count else { throw EndpointManager.EndpointError.parseError }
+            for (position, score) in zip(positions, scores) { values[position] = score }
+        }
+        return values
     }
 
     /// Fehler einordnen (Rate-Limit / Ausfall / kein Fehler) und beim Quellen-Zustand verbuchen.

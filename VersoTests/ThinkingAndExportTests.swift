@@ -91,7 +91,7 @@ final class ThinkingAndExportTests: XCTestCase {
         var profile = EndpointProfile.omlxLocal()
         profile.thinkingMode = .on
         let payload = ChatRequestBuilder(profile: profile)
-            .payload(messages: [["role": "user", "content": "x"]], purpose: .inline, stream: true)
+            .payload(messages: [["role": "user", "content": "x"]], purpose: .inline(thinking: PersistedSettings.defaults.explainThinking), stream: true)
         let kwargs = payload["chat_template_kwargs"] as? [String: Any]
         XCTAssertEqual(kwargs?["enable_thinking"] as? Bool, false)
     }

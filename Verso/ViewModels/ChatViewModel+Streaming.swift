@@ -666,7 +666,7 @@ extension ChatViewModel {
             let request: URLRequest
             do {
                 request = try builder.urlRequest(
-                    payload: builder.payload(messages: messages, purpose: .inline, stream: true), stream: true)
+                    payload: builder.payload(messages: messages, purpose: .inline(thinking: explainThinking), stream: true), stream: true)
             } catch {
                 onError(L("Interner Fehler beim Aufbau der Anfrage."))
                 return

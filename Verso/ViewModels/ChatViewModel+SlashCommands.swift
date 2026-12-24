@@ -330,7 +330,6 @@ extension ChatViewModel {
         }
         var entry = modelSettings[key] ?? ModelSettings()
         entry.thinking = mode == .serverDefault ? nil : mode
-        if mode == .on, entry.thinkingBudget == nil { entry.thinkingBudget = 4_096 }
         modelSettings[key] = entry.isEmpty ? nil : entry
         saveSettings()
         addSystemMessage(text: L("Thinking für „\(model)“: **\(mode.label)**"))

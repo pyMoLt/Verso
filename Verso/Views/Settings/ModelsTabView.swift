@@ -7,8 +7,6 @@ import SwiftUI
 struct ModelsTabView: View {
     @ObservedObject var viewModel: ChatViewModel
     @State private var selectedModel: String = ""
-    @State private var newKwargKey = ""
-    @State private var newKwargValue = ""
 
     /// Alle bekannten Modelle: aus Profilen, Server-Listen und bereits gespeicherten Einstellungen.
     private var knownModels: [String] {
@@ -43,6 +41,12 @@ struct ModelsTabView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             modelPicker
+            if let profile = viewModel.activeProfile, profile.serverDefaultsOnly {
+                Label(L("„\(profile.name)“ nutzt nur den Server-Standard. Denken, Sampling und eigene Parameter von hier gelten dort nicht (Modell & KI → Generierungs-Parameter)."),
+                      systemImage: "info.circle")
+                    .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, DS.Space.m)
+            }
             if !selectedModel.isEmpty {
                 thinkingSection
                 behaviourSection
@@ -255,44 +259,69 @@ struct ModelsTabView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: Chat-Vorlage
+    // MARK: Zusatzparameter
 
     private var templateSection: some View {
-        SettingsDisclosureSection(title: L("Erweitert (Schalter der Chat-Vorlage)"),
-                                  subtitle: L("Eigene chat_template_kwargs, z. B. für neue Modelle mit Sonderschaltern"),
+        SettingsDisclosureSection(title: L("Erweitert (eigene Parameter)"),
+                                  subtitle: L("Für neue Modelle und Server mit Sonderschaltern"),
                                   icon: "curlybraces") {
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                ForEach(current.templateKwargs.keys.sorted(), id: \.self) { name in
-                    HStack {
-                        Text(name).uiFont(size: 12.5, design: .monospaced)
-                        Text("=").foregroundStyle(.tertiary)
-                        Text(current.templateKwargs[name] ?? "").uiFont(size: 12.5, design: .monospaced)
-                        Spacer()
-                        Button { update { $0.templateKwargs[name] = nil } } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L("Schalter \(name) entfernen"))
-                    }
-                }
-                HStack(spacing: DS.Space.s) {
-                    TextField(L("Name, z. B. enable_thinking"), text: $newKwargKey)
-                        .modifier(SettingsFieldStyle(monospaced: true))
-                    TextField(L("Wert, z. B. true"), text: $newKwargValue)
-                        .modifier(SettingsFieldStyle(monospaced: true))
-                        .frame(width: 140)
-                    Button(L("Hinzufügen")) {
-                        let name = newKwargKey.trimmingCharacters(in: .whitespaces)
-                        guard !name.isEmpty else { return }
-                        update { $0.templateKwargs[name] = newKwargValue.trimmingCharacters(in: .whitespaces) }
-                        newKwargKey = ""; newKwargValue = ""
-                    }
-                    .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent))
-                    .disabled(newKwargKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Text(L("Werte „true“/„false“ und Zahlen werden als JSON-Typen gesendet. Gelten nur für Chat-Antworten."))
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                ParameterEditor(title: L("Schalter der Chat-Vorlage"), note: L("Gehen als „chat_template_kwargs“ an die Vorlage des Modells."),
+                                example: L("Name, z. B. enable_thinking"), values: binding(\.templateKwargs))
+                SettingsHairline()
+                ParameterEditor(title: L("Felder der Anfrage"), note: L("Stehen neben „temperature“ und „top_p“ direkt in der Anfrage an den Server."),
+                                example: L("Name, z. B. typical_p"), values: binding(\.extraParameters))
+                Text(L("„true“, „false“, Zahlen, Listen und Objekte werden als JSON gesendet. Lehnt ein Server die Anfrage ab, fragt Verso einmal ohne Zusatzwerte nach."))
                     .uiFont(.caption2)
                     .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func binding(_ keyPath: WritableKeyPath<ModelSettings, [String: String]>) -> Binding<[String: String]> {
+        Binding(get: { current[keyPath: keyPath] }, set: { value in update { $0[keyPath: keyPath] = value } })
+    }
+}
+
+/// Liste aus Name und Wert zum Ergänzen und Entfernen.
+private struct ParameterEditor: View {
+    let title: String, note: String, example: String
+    @Binding var values: [String: String]
+    @State private var newName = ""
+    @State private var newValue = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            Text(title).uiFont(size: 13, weight: .medium, design: .rounded)
+            Text(note).uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(values.keys.sorted(), id: \.self) { name in
+                HStack {
+                    Text(name).uiFont(size: 12.5, design: .monospaced)
+                    Text("=").foregroundStyle(.tertiary)
+                    Text(values[name] ?? "").uiFont(size: 12.5, design: .monospaced)
+                    Spacer()
+                    Button { values[name] = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L("Schalter \(name) entfernen"))
+                }
+            }
+            HStack(spacing: DS.Space.s) {
+                TextField(example, text: $newName)
+                    .modifier(SettingsFieldStyle(monospaced: true))
+                TextField(L("Wert, z. B. true"), text: $newValue)
+                    .modifier(SettingsFieldStyle(monospaced: true))
+                    .frame(width: 140)
+                Button(L("Hinzufügen")) {
+                    let name = newName.trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty else { return }
+                    values[name] = newValue.trimmingCharacters(in: .whitespaces)
+                    newName = ""; newValue = ""
+                }
+                .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent))
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }

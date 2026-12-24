@@ -64,8 +64,6 @@ struct SearchTabView: View {
 private struct ResearchSettingsSections: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var usage = ResearchUsageStore.shared
-    @State private var rerankStatus: String?
-    @State private var isTestingReranker = false
 
     /// Letzte Nutzung bzw. letzter Fehler von Exa in einer Zeile.
     private var exaUsageSubtitle: String {
@@ -78,7 +76,6 @@ private struct ResearchSettingsSections: View {
         return L("Exa springt nur ein, wenn SearXNG zu wenig findet.")
     }
 
-    private var omlxProfiles: [EndpointProfile] { viewModel.profiles.filter { $0.provider == .omlx } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
@@ -187,85 +184,8 @@ private struct ResearchSettingsSections: View {
                 }
             }
 
-            settingsSection(icon: "arrow.up.arrow.down.circle.fill", title: L("Relevanz-Ranking (BM25 + Reranker)"), tint: DS.Accent.emerald) {
-                VStack(alignment: .leading, spacing: DS.Space.m) {
-                    SettingsRow(
-                        title: L("Reranker-Modus"),
-                        subtitle: L("Sortiert gefundene Textabsätze nach semantischer Relevanz zur Frage.")
-                    ) {
-                        SoftDropdownMenu(label: viewModel.research.rerankerMode.label, width: 260) {
-                            ForEach(RerankerMode.allCases, id: \.self) { mode in
-                                Button {
-                                    viewModel.research.rerankerMode = mode
-                                } label: {
-                                    if viewModel.research.rerankerMode == mode {
-                                        Label(mode.label, systemImage: "checkmark")
-                                    } else {
-                                        Text(mode.label)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if viewModel.research.rerankerMode == .auto {
-                        SettingsHairline()
-
-                        HStack(alignment: .bottom, spacing: DS.Space.m) {
-                            labeledField(L("Reranker-Modell")) {
-                                TextField(L("Qwen3-Reranker-0.6B-8bit-mlx"), text: $viewModel.research.rerankerModel)
-                                    .modifier(SettingsFieldStyle(monospaced: true))
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            labeledField(L("oMLX-Profil")) {
-                                SoftDropdownMenu(
-                                    label: omlxProfiles.first(where: { $0.id == viewModel.research.rerankerProfileID })?.name ?? L("Automatisch")
-                                ) {
-                                    Button {
-                                        viewModel.research.rerankerProfileID = nil
-                                    } label: {
-                                        if viewModel.research.rerankerProfileID == nil {
-                                            Label(L("Automatisch"), systemImage: "checkmark")
-                                        } else {
-                                            Text(L("Automatisch"))
-                                        }
-                                    }
-                                    Divider()
-                                    ForEach(omlxProfiles) { p in
-                                        Button {
-                                            viewModel.research.rerankerProfileID = p.id
-                                        } label: {
-                                            if viewModel.research.rerankerProfileID == p.id {
-                                                Label(p.name, systemImage: "checkmark")
-                                            } else {
-                                                Text(p.name)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            .frame(width: 165)
-
-                            Button(action: testReranker) {
-                                if isTestingReranker {
-                                    ProgressView().controlSize(.mini).scaleEffect(0.75)
-                                } else {
-                                    Text(L("Testen"))
-                                }
-                            }
-                            .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald))
-                        }
-
-                        if omlxProfiles.isEmpty {
-                            Text(L("Kein oMLX-Profil vorhanden – der Reranker braucht ein oMLX-Profil (Einstellungen → Endpunkte)."))
-                                .uiFont(.caption2).foregroundStyle(DS.Accent.amber)
-                        }
-                        if let rerankStatus {
-                            Text(rerankStatus).uiFont(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            settingsSection(icon: "arrow.up.arrow.down.circle.fill", title: L("Relevanz der Fundstellen (Reranker)"), tint: DS.Accent.emerald) {
+                RerankerSettings(viewModel: viewModel)
             }
 
             settingsSection(icon: "photo.on.rectangle.angled", title: L("Abbildungen aus der Recherche"), tint: DS.Accent.emerald) {
@@ -415,10 +335,10 @@ private struct ResearchSettingsSections: View {
 
                     SettingsRow(
                         title: L("Reranker-Kandidatenfenster"),
-                        subtitle: L("Wie viele der besten Textstellen an den lokalen Reranker übergeben werden."),
+                        subtitle: L("So viele Textstellen der Vorauswahl beurteilt der Reranker."),
                         icon: "list.number",
                         tint: DS.Accent.emerald,
-                        help: L("Trade-off zwischen Reranking-Genauigkeit und Geschwindigkeit bei langen Seiten (10–200, Standard 60).")
+                        help: L("Mehr Textstellen dauern länger und bringen selten bessere Belege (10–200, Standard 30).")
                     ) {
                         stepperBadge("\(viewModel.research.rerankerWindow)", value: $viewModel.research.rerankerWindow, range: 10...200, step: 10)
                     }
@@ -427,10 +347,10 @@ private struct ResearchSettingsSections: View {
 
                     SettingsRow(
                         title: L("Reranker-Timeout"),
-                        subtitle: L("Maximale Wartezeit für den lokalen Reranker pro Anfrage."),
+                        subtitle: L("Danach sortiert Verso nach Stichwörtern."),
                         icon: "hourglass",
                         tint: DS.Accent.emerald,
-                        help: L("Timeout für den oMLX-Reranker; bei Überschreitung wird die Keyword-Relevanz verwendet (2–30 s, Standard 8 s).")
+                        help: L("Längste Wartezeit auf den Reranker je Suche (2–30 s, Standard 8 s).")
                     ) {
                         stepperBadge("\(Int(viewModel.research.rerankerTimeout)) s", value: Binding(
                             get: { Int(viewModel.research.rerankerTimeout) },
@@ -481,35 +401,6 @@ private struct ResearchSettingsSections: View {
 
     static func list(_ text: String) -> [String] {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-    }
-
-    private func testReranker() {
-        let settings = viewModel.research
-        guard let profile = viewModel.profiles.first(where: { $0.id == settings.rerankerProfileID })
-                ?? viewModel.activeProfile.flatMap({ $0.provider == .omlx ? $0 : nil })
-                ?? omlxProfiles.first else {
-            rerankStatus = L("Kein oMLX-Profil gefunden.")
-            return
-        }
-        isTestingReranker = true
-        rerankStatus = nil
-        Task {
-            let reranker = OMLXReranker(profile: profile, model: settings.rerankerModel, timeout: settings.rerankerTimeout)
-            let start = Date()
-            let status: String
-            do {
-                let scores = try await reranker.scores(query: "Wo findet der Citratzyklus statt?",
-                                                       documents: ["Der Citratzyklus läuft in der Mitochondrienmatrix ab.", "Paris ist die Hauptstadt Frankreichs."])
-                let ok = scores.count == 2 && scores[0] > scores[1]
-                status = (ok ? L("OK ✓ ") : L("Antwort unplausibel ")) + String(format: "(%.1f s, Scores %.2f / %.2f)", Date().timeIntervalSince(start), scores.first ?? 0, scores.last ?? 0)
-            } catch {
-                status = L("Fehler: \(UserFacingError.message(error))")
-            }
-            await MainActor.run {
-                rerankStatus = status
-                isTestingReranker = false
-            }
-        }
     }
 }
 

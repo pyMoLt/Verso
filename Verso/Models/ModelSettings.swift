@@ -41,6 +41,9 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     /// Weitere Schalter der Chat-Vorlage (`chat_template_kwargs`), als Text: „true“, „false“,
     /// Zahlen oder Text.
     var templateKwargs: [String: String] = [:]
+    /// Weitere Felder der Anfrage selbst, für Server mit eigenen Parametern. Werte wie bei
+    /// `templateKwargs`, dazu JSON-Objekte und -Listen.
+    var extraParameters: [String: String] = [:]
 
     var isEmpty: Bool { self == ModelSettings() }
 
@@ -49,7 +52,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case thinking, reasoningEffort, thinkingBudget, preserveThinking
         case temperature, topP, topK, minP, presencePenalty, repetitionPenalty, maxTokens
-        case contextWindow, streaming, vision, answerMode, verification, templateKwargs
+        case contextWindow, streaming, vision, answerMode, verification, templateKwargs, extraParameters
     }
 
     init(from decoder: Decoder) throws {
@@ -71,6 +74,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
         answerMode = try? c.decodeIfPresent(AnswerMode.self, forKey: .answerMode)
         verification = try? c.decodeIfPresent(Bool.self, forKey: .verification)
         templateKwargs = (try? c.decodeIfPresent([String: String].self, forKey: .templateKwargs)) ?? [:]
+        extraParameters = (try? c.decodeIfPresent([String: String].self, forKey: .extraParameters)) ?? [:]
     }
 
     /// Schlüssel eines Modells: ohne Pfad und Groß-/Kleinschreibung („mlx-community/Qwen3…“ = „qwen3…“).
@@ -89,6 +93,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
         }
         if let int = Int(t) { return int }
         if let double = Double(t) { return double }
+        if t.hasPrefix("{") || t.hasPrefix("["), let json = try? JSONSerialization.jsonObject(with: Data(t.utf8)) { return json }
         return t
     }
 }

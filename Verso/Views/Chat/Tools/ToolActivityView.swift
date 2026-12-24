@@ -449,7 +449,7 @@ struct SourceStatusLine: View {
             switch timing.phase {
             case .sources: return L("Quellen \(time)")
             case .fullText: return L("Volltext \(time)")
-            case .rerank: return L("Reranker \(time)")
+            case .rerank: return timing.failed == true ? L("Reranker nicht verfügbar, nach Stichwörtern sortiert") : L("Reranker \(time)")
             case .images: return L("Bilder \(time)")
             }
         }.joined(separator: " · ")

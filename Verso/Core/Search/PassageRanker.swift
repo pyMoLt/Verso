@@ -150,6 +150,36 @@ nonisolated enum PassageRanker {
         return quality
     }
 
+    /// Typische Wendungen aus Shops und Anzeigen (ohne Diakritika, klein).
+    private static let advertisingPhrases = [
+        "warenkorb", "rabatt", "gutschein", "versandkosten", "schneller versand", "versand noch heute", "kostenloser versand",
+        "ruckversand", "lieferzeit", "auf lager", "jetzt bestellen", "jetzt kaufen", "online kaufen", "online bestellen", "jetzt sichern",
+        "jetzt testen", "bestseller", "kundenbewertung", "zufriedene kunden", "kunden kauften", "geld-zuruck", "bestpreis", "im angebot",
+        "angebot des tages", "mengenrabatt", "newsletter", "prozent sparen", "im sale",
+        "add to cart", "shopping cart", "free shipping", "discount", "coupon", "buy now", "order now", "in stock", "money-back",
+        "best price", "special offer", "customer reviews", "sign up for our",
+    ]
+
+    /// Werbung oder Shop-Text: mindestens zwei verschiedene Wendungen. Wonach gesucht wird, zählt nicht mit –
+    /// wer nach Rabatten fragt, soll dazu etwas finden.
+    static func isAdvertising(_ text: String, ignoring queryTokens: Set<String> = []) -> Bool {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "de_DE"))
+        var found = 0
+        for phrase in advertisingPhrases where folded.contains(phrase) && queryTokens.isDisjoint(with: tokens(phrase)) {
+            found += 1
+            if found == 2 { return true }
+        }
+        return false
+    }
+
+    /// Eine kürzere Fassung der Suchanfrage: die ersten `count` Wörter mit Inhalt. Viele Quellen verlangen,
+    /// dass alle Wörter vorkommen, und finden zu langen Anfragen nichts.
+    static func shortened(_ query: String, to count: Int) -> String {
+        let words = query.split(whereSeparator: { $0.isWhitespace || ",;:()?!".contains($0) }).map(String.init)
+            .filter { !stopwords.contains($0.lowercased()) }
+        return words.prefix(count).joined(separator: " ")
+    }
+
     /// Grobe Token-Schätzung (≈ 4 Zeichen pro Token).
     static func estimatedTokens(_ text: String) -> Int { text.count / 4 + 1 }
 }

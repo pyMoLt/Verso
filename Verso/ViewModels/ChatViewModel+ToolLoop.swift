@@ -375,15 +375,26 @@ extension ChatViewModel {
         sessions[sessionIdx].messages.removeAll { old.contains($0.id) && $0.htmlArtifact != nil }
     }
 
-    /// Überträgt Recherche-Einstellungen, Reranker-Profil und Exa-Key in die Web-Tools.
+    /// Server des Rerankers: der gewählte, sonst der des Hauptmodells.
+    var rerankerProfile: EndpointProfile? { profiles.first { $0.id == research.rerankerProfileID } ?? activeProfile }
+
+    /// Der eingestellte Reranker; `nil`, wenn er aus ist oder keiner gewählt wurde.
+    var selectedReranker: Reranker? {
+        guard research.rerankerMode == .auto else { return nil }
+        switch research.rerankerPlace {
+        case .mac:
+            return research.localReranker.flatMap { $0.isInstalled ? LocalReranker(model: $0, timeout: research.rerankerTimeout) : nil }
+        case .server:
+            let model = research.rerankerModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !model.isEmpty, let profile = rerankerProfile else { return nil }
+            return ServerReranker(profile: profile, model: model, timeout: research.rerankerTimeout)
+        }
+    }
+
+    /// Überträgt Recherche-Einstellungen, Reranker und Exa-Key in die Web-Tools.
     func syncResearchConfiguration() {
         let settings = research
-        let rerankProfile = profiles.first(where: { $0.id == settings.rerankerProfileID && $0.provider == .omlx })
-            ?? activeProfile.flatMap { $0.provider == .omlx ? $0 : nil }
-            ?? profiles.first(where: { $0.provider == .omlx })
-        let reranker: Reranker? = rerankProfile.map {
-            OMLXReranker(profile: $0, model: settings.rerankerModel, timeout: settings.rerankerTimeout)
-        }
+        let reranker = selectedReranker
         let registry = ToolRegistry.shared
         if let tool = registry.tool(named: "web_search") as? WebSearchTool {
             tool.configuration.settings = settings

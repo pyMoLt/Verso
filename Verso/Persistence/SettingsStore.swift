@@ -110,6 +110,10 @@ struct PersistedSettings: Codable {
     var workspaceUnusedDays = 30
     var defaultAnswerMode: AnswerMode = .agentic
     var modesWithoutThinking: [AnswerMode] = []
+    /// Server der Hintergrundaufgaben; `nil` = derselbe wie beim Hauptmodell.
+    var backgroundProfileID: UUID?
+    /// Denken bei „Text erklären“; `.serverDefault` = wie beim Modell eingestellt.
+    var explainThinking: ThinkingMode = .off
     var pythonPlotDpi: Int = 150
     var documentCacheDuration: Double = 600
     var flashcardAgainDelayMinutes: Int = 10
@@ -301,7 +305,7 @@ struct PersistedSettings: Codable {
         case pythonDownloadMaxMB, downloadAllowedDomains, htmlLibraryDomains, appearance, appLanguage, modelSettings, modelSettingsMigrated,
              searxngServers, activeSearXNGServerID, connectionWatchEnabled, connectionWatchSystemNotices
         case pythonInternetEnabled, pythonMaxDownloadsPerRun, pythonDownloadTypes
-        case workspaceResetOnArchive, workspaceUnusedDays, defaultAnswerMode, modesWithoutThinking
+        case workspaceResetOnArchive, workspaceUnusedDays, defaultAnswerMode, modesWithoutThinking, backgroundProfileID, explainThinking
         case pythonSandboxTimeout, pythonMaxOutputCharacters, pythonMaxScriptVersions, pythonPlotDpi, documentCacheDuration
         case flashcardAgainDelayMinutes, flashcardCardsPerResponse, titleRefinementTurns, documentImageBudget, inlineExplainRadius
         case alwaysOnTop, colorFieldFollowsTopic, reminderEnabled, reminderMinutes
@@ -392,6 +396,8 @@ struct PersistedSettings: Codable {
         workspaceResetOnArchive = try c.decodeIfPresent(Bool.self, forKey: .workspaceResetOnArchive) ?? true
         defaultAnswerMode = (try? c.decodeIfPresent(AnswerMode.self, forKey: .defaultAnswerMode)) ?? .agentic
         modesWithoutThinking = (try? c.decodeIfPresent([AnswerMode].self, forKey: .modesWithoutThinking)) ?? []
+        backgroundProfileID = try? c.decodeIfPresent(UUID.self, forKey: .backgroundProfileID)
+        explainThinking = (try? c.decodeIfPresent(ThinkingMode.self, forKey: .explainThinking)) ?? .off
         workspaceUnusedDays = max(0, try c.decodeIfPresent(Int.self, forKey: .workspaceUnusedDays) ?? 30)
         pythonMaxScriptVersions = min(50, max(3, try c.decodeIfPresent(Int.self, forKey: .pythonMaxScriptVersions) ?? 10))
         pythonPlotDpi = min(300, max(100, try c.decodeIfPresent(Int.self, forKey: .pythonPlotDpi) ?? 150))
@@ -511,6 +517,8 @@ struct PersistedSettings: Codable {
         try c.encode(workspaceUnusedDays, forKey: .workspaceUnusedDays)
         try c.encode(defaultAnswerMode, forKey: .defaultAnswerMode)
         try c.encode(modesWithoutThinking, forKey: .modesWithoutThinking)
+        try c.encodeIfPresent(backgroundProfileID, forKey: .backgroundProfileID)
+        try c.encode(explainThinking, forKey: .explainThinking)
         try c.encode(pythonPlotDpi, forKey: .pythonPlotDpi)
         try c.encode(documentCacheDuration, forKey: .documentCacheDuration)
         try c.encode(flashcardAgainDelayMinutes, forKey: .flashcardAgainDelayMinutes)

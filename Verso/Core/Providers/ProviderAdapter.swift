@@ -16,6 +16,12 @@ nonisolated protocol ProviderAdapter: Sendable {
     func adapt(payload: [String: Any]) -> [String: Any]
     /// Liest die Modellliste aus der Antwort von `modelsURL`.
     func parseModels(_ json: [String: Any]) -> [ProviderModel]
+    /// Adresse zum Nachsortieren von Texten; `nil`, wenn der Anbieter das nicht kennt.
+    func rerankURL(base: String) -> URL?
+}
+
+nonisolated extension ProviderAdapter {
+    func rerankURL(base: String) -> URL? { nil }
 }
 
 /// Ein vom Server gemeldetes Modell.
@@ -24,6 +30,10 @@ nonisolated struct ProviderModel: Equatable, Sendable {
     var contextWindow: Int?
     var supportsVision: Bool?
     var isLoaded: Bool?
+    /// Art laut Server (`model_type`), z. B. „llm“ oder „reranker“.
+    var kind: String?
+
+    var isReranker: Bool { kind == "reranker" || id.lowercased().contains("rerank") }
 }
 
 nonisolated enum ProviderAdapters {
@@ -43,6 +53,7 @@ nonisolated struct OpenAICompatibleAdapter: ProviderAdapter {
     var wireFormat: StreamWireFormat { .sse }
     func chatURL(base: String) -> URL? { URL(string: base + "/v1/chat/completions") }
     func modelsURL(base: String) -> URL? { URL(string: base + "/v1/models") }
+    func rerankURL(base: String) -> URL? { URL(string: base + "/v1/rerank") }
     func adapt(payload: [String: Any]) -> [String: Any] {
         // `think` ist Ollamas Feld; strikte OpenAI-Endpunkte lehnen unbekannte Felder teils ab.
         var p = payload
@@ -107,6 +118,7 @@ nonisolated struct OMLXAdapter: ProviderAdapter {
         return OpenAICompatibleAdapter().parseModels(json).map { model in
             var model = model
             if model.supportsVision == nil { model.supportsVision = types[model.id].map { $0 == "vlm" } }
+            model.kind = types[model.id]
             return model
         }
     }
@@ -120,7 +132,8 @@ nonisolated struct OMLXAdapter: ProviderAdapter {
             return ProviderModel(id: id,
                                  contextWindow: (item["max_context_window"] as? Int) ?? OpenAICompatibleAdapter.contextWindow(in: item),
                                  supportsVision: type.map { $0 == "vlm" },
-                                 isLoaded: item["loaded"] as? Bool)
+                                 isLoaded: item["loaded"] as? Bool,
+                                 kind: type)
         }.sorted { $0.id < $1.id }
     }
 }

@@ -385,15 +385,26 @@ final class ScriptedServer: URLProtocol {
     nonisolated(unsafe) static var replies: [Reply] = []
     nonisolated(unsafe) static var bodies: [[String: Any]] = []
     nonisolated(unsafe) static var delay = 0.0
+    /// Angesprochene Server und das verlangte Modell, in Reihenfolge.
+    nonisolated(unsafe) static var asked: [String] = []
+    /// Diese Server sind aus.
+    nonisolated(unsafe) static var offline: Set<String> = []
+    /// Lehnt jede Anfrage mit einem dieser Felder ab.
+    nonisolated(unsafe) static var unknownFields: Set<String> = []
     private static let lock = NSLock()
     private var stopped = false
 
-    static func reset() { lock.withLock { replies = []; bodies = []; delay = 0 } }
+    static func reset() { lock.withLock { replies = []; bodies = []; delay = 0; asked = []; offline = []; unknownFields = [] } }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "scripted.test" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("scripted.test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        let host = request.url?.host ?? ""
+        guard !Self.lock.withLock({ Self.offline.contains(host) }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         guard request.url?.path.hasSuffix("chat/completions") == true else { return send(Data(#"{"data":[]}"#.utf8)) }
         var data = request.httpBody ?? Data()
         if data.isEmpty, let stream = request.httpBodyStream {
@@ -403,6 +414,10 @@ final class ScriptedServer: URLProtocol {
             stream.close()
         }
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if Self.lock.withLock({ !Self.unknownFields.isDisjoint(with: body.keys) }) {
+            return send(Data(#"{"detail":"Extra inputs are not permitted"}"#.utf8), status: 422)
+        }
+        Self.lock.withLock { Self.asked.append("\(host)/\(body["model"] ?? "")") }
         let (reply, wait): (Reply?, Double) = Self.lock.withLock { Self.bodies.append(body); return (Self.replies.isEmpty ? nil : Self.replies.removeFirst(), Self.delay) }
         let streams = body["stream"] as? Bool == true
         DispatchQueue.global().asyncAfter(deadline: .now() + wait) { [self] in
@@ -411,8 +426,8 @@ final class ScriptedServer: URLProtocol {
         }
     }
 
-    private func send(_ data: Data) {
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!
+    private func send(_ data: Data, status: Int = 200) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)

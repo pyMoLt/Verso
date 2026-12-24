@@ -21,6 +21,12 @@ struct AnswerModeSection: View {
                     Toggle("", isOn: Binding(get: { !viewModel.modesWithoutThinking.contains(mode) }, set: { viewModel.setThinking($0, for: mode) }))
                         .toggleStyle(.switch).labelsHidden().accessibilityLabel(L("Denken bei „\(mode.title)“"))
                 }
+                SettingsRow(title: L("Denken bei „Text erklären“"),
+                            subtitle: L("Aus: Die Erklärung zu markiertem Text erscheint sofort. „Wie Modell“ nimmt die Einstellung des Modells.")) {
+                    PillPicker(options: [ThinkingMode.serverDefault, .on, .off], selection: $viewModel.explainThinking,
+                               label: { $0 == .serverDefault ? L("Wie Modell") : $0.label }, compact: true)
+                        .accessibilityLabel(L("Denken bei „Text erklären“"))
+                }
                 if let profile = viewModel.activeProfile {
                     let own = ModelSettingsRegistry.shared.settings(for: profile.model).answerMode
                     if let own, own != viewModel.defaultAnswerMode {

@@ -639,39 +639,12 @@ struct ChatView: View {
             ScrollView {
                 // Lazy: Bei langen Chats entstehen nur die sichtbaren Zeilen; jede Antwort braucht eine eigene
                 // Web-Ansicht.
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    Color.clear.frame(height: 0).id("top")
-                    if let session = viewModel.activeSession {
-                        let messagesToShow = session.messages.filter { $0.role != "tool" }
-
-                        if messagesToShow.isEmpty {
-                            emptyChatState
-                        } else {
-                            if let document = session.document { DocumentSourceChip(document: document) }
-                            let items = ChatRowItem.items(from: messagesToShow)
-                            ForEach(items) { item in
-                                switch item {
-                                case .turn(let turn):
-                                    AssistantTurnRow(
-                                        messages: turn,
-                                        isRunning: viewModel.isStreaming && item.id == items.last?.id,
-                                        fontScale: viewModel.chatFontSize,
-                                        row: { message, isLastInTurn in
-                                            messageRow(message, isLast: isLastInTurn && item.id == items.last?.id,
-                                                       prevMessage: nil, embedded: true)
-                                        }
-                                    )
-                                    .id(item.id)
-                                case .single(let message):
-                                    messageRow(message, isLast: item.id == items.last?.id,
-                                               prevMessage: nil, embedded: false)
-                                }
-                            }
-                        }
+                Group {
+                    if needsRealHeights {
+                        VStack(alignment: .leading, spacing: 16) { messageRows }
                     } else {
-                        emptyChatState
+                        LazyVStack(alignment: .leading, spacing: 16) { messageRows }
                     }
-                    Color.clear.frame(height: 1).id("bottom")
                 }
 
                 .padding(.vertical, 16)
@@ -796,6 +769,53 @@ struct ChatView: View {
         }
     }
 
+    @ViewBuilder
+    private var messageRows: some View {
+        Color.clear.frame(height: 0).id("top")
+        if let session = viewModel.activeSession {
+            let messagesToShow = session.messages.filter { $0.role != "tool" }
+
+            if messagesToShow.isEmpty {
+                emptyChatState
+            } else {
+                if let document = session.document { DocumentSourceChip(document: document) }
+                let items = ChatRowItem.items(from: messagesToShow)
+                ForEach(items) { item in
+                    switch item {
+                    case .turn(let turn):
+                        AssistantTurnRow(
+                            messages: turn,
+                            isRunning: viewModel.isStreaming && item.id == items.last?.id,
+                            fontScale: viewModel.chatFontSize,
+                            row: { message, isLastInTurn in
+                                messageRow(message, isLast: isLastInTurn && item.id == items.last?.id,
+                                           prevMessage: nil, embedded: true)
+                            }
+                        )
+                        .id(item.id)
+                    case .single(let message):
+                        messageRow(message, isLast: item.id == items.last?.id,
+                                   prevMessage: nil, embedded: false)
+                    }
+                }
+            }
+        } else {
+            emptyChatState
+        }
+        Color.clear.frame(height: 1).id("bottom")
+    }
+
+    /// Eine Nachricht mit zehntausenden Wörtern ist viel höher, als die Lazy-Liste schätzt. Sie springt dann hinter
+    /// den Text, wo nichts steht, und der Chat wirkt leer.
+    private var hasHugeMessage: Bool {
+        viewModel.activeSession?.messages.contains { $0.content.utf8.count > 40_000 } ?? false
+    }
+
+    /// Alle Zeilen mit ihrer echten Höhe, nur für solche Chats und nur bis 40 Nachrichten (eine Web-Ansicht je Antwort).
+    private var needsRealHeights: Bool {
+        hasHugeMessage && (viewModel.activeSession?.messages.count ?? 0) <= 40
+    }
+
     private var emptyChatState: some View {
         StartPageView(viewModel: viewModel,
                       onPrefill: { inputText = $0 },
@@ -819,7 +839,7 @@ struct ChatView: View {
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy, animated: Bool) {
-        if animated {
+        if animated, !hasHugeMessage {
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }

@@ -76,7 +76,7 @@ final class LiveResearchTests: XCTestCase {
         if let omlx = env["VERSO_OMLX"] {
             var profile = EndpointProfile.omlxLocal()
             profile.baseURL = omlx
-            reranker = OMLXReranker(profile: profile, model: settings.rerankerModel)
+            reranker = ServerReranker(profile: profile, model: env["VERSO_OMLX_RERANKER"] ?? "")
         } else {
             settings.rerankerMode = .off
         }
@@ -87,6 +87,66 @@ final class LiveResearchTests: XCTestCase {
         save("live-pipeline.txt", "Dauer: \(String(format: "%.1f", seconds)) s\nReranker: \(result.usedReranker)\nHinweise: \(result.notes)\n\n" + result.modelText)
         XCTAssertFalse(result.passages.isEmpty)
         XCTAssertLessThan(seconds, 45)
+    }
+
+    /// Ganze Kette: Frage → Suche in beiden Sprachen → Reranker auf diesem Mac → Antwort mit Belegen.
+    /// Braucht `TEST_RUNNER_VERSO_LLM=<baseURL>`, `TEST_RUNNER_VERSO_LLM_MODEL=<name>` und
+    /// `TEST_RUNNER_VERSO_RERANKERS=<Ordner mit den Modelldateien>`.
+    @MainActor
+    func testAnswerUsesRerankedSources() async throws {
+        guard let server = env["VERSO_LLM"], let name = env["VERSO_LLM_MODEL"], let folder = env["VERSO_RERANKERS"] else {
+            throw XCTSkip("Braucht Sprachmodell und Reranker")
+        }
+        let model = LocalRerankerID.recommended
+        try FileManager.default.createDirectory(at: LocalRerankerID.root, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: model.file)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: folder).appendingPathComponent(model.download.file).resolvingSymlinksInPath(), to: model.file)
+        XCTAssertTrue(model.isInstalled)
+        defer { try? FileManager.default.removeItem(at: model.file) }
+
+        let vm = ChatViewModel()
+        vm.autoLabelingEnabled = false
+        vm.autoGlossary = false
+        let profile = EndpointProfile(name: "Live", baseURL: server, model: name)
+        vm.profiles = [profile]
+        vm.activeProfileID = profile.id
+        vm.modelSettings = [:]
+        vm.defaultAnswerMode = .agentic
+        vm.modesWithoutThinking = [.agentic]
+        vm.searchEnabled = true
+        var research = ResearchSettings()
+        research.localReranker = model
+        research.enabledSources = [.wikipedia, .pubmed, .openAlex, .exa]
+        vm.research = research
+        vm.syncToolRegistry()
+
+        var report = ""
+        for question in ["Suche im Netz: Senken SGLT2-Hemmer bei Herzinsuffizienz die Sterblichkeit? Nenne Zahlen mit Quellen.",
+                         "Suche im Netz: Wodurch wird die Isocitrat-Dehydrogenase im Citratzyklus gehemmt? Mit Quellen."] {
+            vm.sessions.insert(ChatSession(title: "Live"), at: 0)
+            vm.activeSessionId = vm.sessions[0].id
+            let before = vm.activeSession?.messages.count ?? 0
+            let start = Date()
+            vm.sendMessage(text: question)
+            try await Task.sleep(for: .milliseconds(300))
+            while vm.isStreaming, Date().timeIntervalSince(start) < 150 { try await Task.sleep(for: .milliseconds(200)) }
+            let new = (vm.activeSession?.messages ?? []).dropFirst(before)
+            let calls = new.flatMap { $0.toolCalls ?? [] }.filter { $0.name == "web_search" }
+            let answer = new.last { $0.role == "assistant" && !$0.content.isEmpty }?.content ?? ""
+            report += "### \(question)\nDauer \(Int(Date().timeIntervalSince(start))) s\n"
+            for call in calls {
+                report += "\nSuche \(call.arguments)\n\(SourceStatusLine.describe(phases: call.researchPhases ?? []))\n"
+                report += (call.researchStatus ?? []).map { "\($0.source.rawValue): \($0.hits ?? 0)" }.joined(separator: ", ") + "\n\(call.result ?? "")\n"
+            }
+            report += "\nANTWORT:\n\(answer)\n\n"
+            save("live-answer.txt", report)
+            XCTAssertFalse(calls.isEmpty, "keine Suche: \(question)")
+            XCTAssertTrue(calls.contains { $0.result?.contains("sortiert nach Reranker") == true }, "ohne Reranker: \(question)")
+            XCTAssertNotNil(answer.range(of: #"\[W\d+\]"#, options: .regularExpression), "Antwort ohne Beleg: \(answer)")
+        }
+        let loaded = await LocalRerankerEngine.shared.loadedModel
+        XCTAssertEqual(loaded, model)
+        await LocalRerankerEngine.shared.unload()
     }
 
     @MainActor
@@ -153,7 +213,7 @@ final class LiveOMLXTests: XCTestCase {
     }
 
     func testReranker() async throws {
-        let reranker = OMLXReranker(profile: profile, model: ResearchSettings().rerankerModel, timeout: 60)
+        let reranker = ServerReranker(profile: profile, model: ProcessInfo.processInfo.environment["VERSO_OMLX_RERANKER"] ?? "", timeout: 60)
         let start = Date()
         let scores = try await reranker.scores(query: "Wo findet der Citratzyklus statt?",
                                                documents: ["Paris ist die Hauptstadt Frankreichs.",

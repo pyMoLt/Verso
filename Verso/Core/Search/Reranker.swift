@@ -5,8 +5,8 @@ nonisolated protocol Reranker: Sendable {
     func scores(query: String, documents: [String]) async throws -> [Double]
 }
 
-/// Reranker über oMLX `POST /v1/rerank` (Cohere/Jina-Format), z. B. Qwen3-Reranker-0.6B.
-nonisolated struct OMLXReranker: Reranker {
+/// Reranker auf einem Server: `POST /v1/rerank` (Cohere/Jina-Format), z. B. oMLX, llama.cpp oder vLLM.
+nonisolated struct ServerReranker: Reranker {
     let profile: EndpointProfile
     let model: String
     var timeout: TimeInterval = 8
@@ -14,7 +14,7 @@ nonisolated struct OMLXReranker: Reranker {
 
     func scores(query: String, documents: [String]) async throws -> [Double] {
         guard !documents.isEmpty else { return [] }
-        guard let url = OMLXAdapter().rerankURL(base: EndpointManager.normalizedBase(profile.baseURL)) else {
+        guard let url = ProviderAdapters.adapter(for: profile.provider).rerankURL(base: EndpointManager.normalizedBase(profile.baseURL)) else {
             throw EndpointManager.EndpointError.invalidURL
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
