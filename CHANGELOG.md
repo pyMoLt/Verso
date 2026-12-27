@@ -2,6 +2,40 @@
 
 All notable changes to Verso. Up to version 4 the app was called LernAssist.
 
+## 5.1.2
+
+Verso decides how hard your Mac works, starts simpler if you like, and the settings fit on twelve pages.
+
+### Added
+
+- **Performance & Energy**: *Automatic*, *Save energy*, *Balanced* or *Maximum* for reading aloud, transcription, reranker and background model. Verso detects your Mac, steps down on battery, in Low Power Mode or when it gets hot, and can limit the GPU power of oMLX on the same Mac.
+- **Simplified interface**: just chat and screenshot, with every tool. Chats are saved or temporary; a temporary one disappears when you close the window, unless you keep it. Topics and cards are untouched and return when you switch back.
+- **Background model on your Mac**: four small models write titles, assign topics and collect glossaries, so your main model stays free.
+- **Three more rerankers**: two run on the Neural Engine, one compares all passages in a single pass.
+- Models show their speed, memory and whether they use the Neural Engine at a glance.
+- **Voice menu while reading aloud**: listen to every voice before you choose it. Reading pauses for the sample and continues from the same sentence with the new voice.
+
+### Changed
+
+- **Settings on 12 instead of 15 pages**: servers, answer mode and helper models are together, as are tools and MCP. Rarely needed options are folded away, the search still finds everything. *Run setup again* moved to *Advanced & Data*.
+- **Reading aloud is faster**: several sentences are generated at once, further ahead, and joined without clicks.
+- Long recordings are transcribed at the pace of the chosen energy mode.
+- Settings pages, server profiles and dialogs stay readable in narrow windows and with large text; menus, buttons and fields look the same everywhere.
+- Numbers, percentages and decimals follow the app language.
+- Verso no longer looks for speech models of other apps. Models it already uses stay.
+
+### Fixed
+
+- Verso no longer quits when a menu, such as the one behind the paperclip, stays open for more than a few seconds.
+- A right-click on the menu bar icon reliably opens the menu, and the overview appears in its final size.
+- Supertonic no longer downloads a second model file with the first sentence.
+- Discarding a dictation frees the memory of the speech recognizer.
+- Verso no longer switches to a macOS voice because the first sentence takes longer while a model is being set up.
+- A new voice also applies to answers that were already read aloud. Before, they kept playing with the old one.
+- All voice samples now introduce your study assistant, in the language of the voice.
+- A second click on the menu bar icon closes the overview instead of opening it again.
+- VoiceOver reads the name of each option in a selection bar.
+
 ## 5.1.1
 
 Web research finds better sources, and Verso leaves more decisions to your server.

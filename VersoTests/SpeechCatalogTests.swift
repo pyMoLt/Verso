@@ -3,9 +3,9 @@ import Combine
 import XCTest
 @testable import Verso
 
-/// Übernahme vorhandener Modelle, Stimmenkatalog und Erkenner.
+/// Stimmenkatalog, Stimmen von macOS und Erkenner.
 @MainActor
-final class SpeechAdoptionTests: XCTestCase {
+final class SpeechCatalogTests: XCTestCase {
     func testCatalogCoversEveryLanguageAndPlaysSamples() {
         for language in SpeechLanguage.allCases {
             let entries = VoiceCatalog.entries(language)
@@ -19,40 +19,22 @@ final class SpeechAdoptionTests: XCTestCase {
         XCTAssertTrue(VoiceCatalog.entries(.de).contains { $0.voice.displayName == "Nele" })
     }
 
-    func testAdoptsModelFromOtherAppWithoutDownload() async throws {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("adopt-\(UUID().uuidString)")
-        let source = base.appendingPathComponent("FluidAudio/Models/nemotron-multilingual/latin/1120ms")
-        try FileManager.default.createDirectory(at: source.appendingPathComponent("encoder.mlmodelc"), withIntermediateDirectories: true)
-        for name in ["metadata.json", "tokenizer.json"] { try "{}".write(to: source.appendingPathComponent(name), atomically: true, encoding: .utf8) }
-        SpeechModelSources.baseOverride = base
-        defer { SpeechModelSources.baseOverride = nil; try? FileManager.default.removeItem(at: base); try? FileManager.default.removeItem(at: SpeechModelPaths.nemotron) }
-        XCTAssertNil(SpeechModelSources.find(.supertonic3, language: nil))
-        XCTAssertNotNil(SpeechModelSources.find(.nemotron, language: nil))
-        try await SpeechModelInstaller.install(.nemotron, language: nil) { _, _ in }
-        XCTAssertTrue(SpeechModelPaths.isInstalled(.nemotron))
-        XCTAssertNotNil(SpeechModelPaths.nemotronModels)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: source.appendingPathComponent("metadata.json").path), "Original bleibt")
-        XCTAssertEqual(TranscriptionService.active(preferred: .parakeet), .nemotron, "nicht geladene Wahl fällt auf den geladenen zurück")
+    /// Eine nicht geladene Wahl fällt auf den geladenen Erkenner zurück.
+    func testMissingRecognizerFallsBackToInstalledOne() throws {
+        try SpeechModelPaths.writeMarker(SpeechModelPaths.nemotron, version: "test")
+        defer { try? FileManager.default.removeItem(at: SpeechModelPaths.nemotron) }
+        XCTAssertEqual(TranscriptionService.active(preferred: .parakeet), .nemotron)
     }
 
-    /// Einmal von selbst übernehmen; danach nie wieder (gelöscht bleibt gelöscht).
-    func testAdoptsLocalModelsOnlyOnce() async throws {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("once-\(UUID().uuidString)")
-        let source = base.appendingPathComponent("FluidAudio/Models/nemotron-multilingual/latin/1120ms")
-        try FileManager.default.createDirectory(at: source.appendingPathComponent("encoder.mlmodelc"), withIntermediateDirectories: true)
-        for name in ["metadata.json", "tokenizer.json"] { try "{}".write(to: source.appendingPathComponent(name), atomically: true, encoding: .utf8) }
-        let marker = SpeechModelPaths.root.appendingPathComponent(".adopted-transcription")
-        try? FileManager.default.removeItem(at: marker)
-        SpeechModelSources.baseOverride = base
-        defer { SpeechModelSources.baseOverride = nil; try? FileManager.default.removeItem(at: base); try? FileManager.default.removeItem(at: SpeechModelPaths.nemotron) }
-        let store = SpeechModelStore.shared
-        store.adoptLocalModels(speaking: false, transcription: true, language: .de)
-        for _ in 0..<50 where !SpeechModelPaths.isInstalled(.nemotron) { try await Task.sleep(nanoseconds: 100_000_000) }
-        XCTAssertTrue(SpeechModelPaths.isInstalled(.nemotron))
-        await store.remove(.nemotron)
-        store.adoptLocalModels(speaking: false, transcription: true, language: .de)
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertFalse(SpeechModelPaths.isInstalled(.nemotron))
+    /// Die Stimmen von macOS kommen aus dem Speicher: Nach dem Laden sind alle Sprachen sofort da.
+    func testMacVoicesComeFromCache() async {
+        await AppleVoiceCache.shared.load()
+        let start = Date()
+        for _ in 0..<50 { for language in SpeechLanguage.allCases { _ = AppleSpeechEngine.voices(language) } }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.1)
+        if !AVSpeechSynthesisVoice.speechVoices().isEmpty {
+            XCTAssertTrue(SpeechLanguage.allCases.contains { !AppleSpeechEngine.voices($0).isEmpty })
+        }
     }
 
     func testOldSettingsGetAudioSwitchedOnOnce() throws {
@@ -107,6 +89,7 @@ final class SpeechAdoptionTests: XCTestCase {
     func testCardTextsShowNoRawMarkup() {
         XCTAssertEqual(ReadableText.clean("Bromierung mit $Br_2$ und $FeBr_3$ von **4-Methoxy-3-chloracetophenon**"), "Bromierung mit Br₂ und FeBr₃ von 4-Methoxy-3-chloracetophenon")
         XCTAssertEqual(ReadableText.clean("$\\frac{a}{b} \\cdot x^2$ und `Data: 10`"), "a/b · x² und Data: 10")
+        XCTAssertEqual(ReadableText.clean("Es gilt $K_{0,5}$"), "Es gilt K₀,₅")
         XCTAssertEqual(ReadableText.clean("$V_{max}$ bei \\(\\lambda \\approx 5\\)"), "Vₘₐₓ bei λ ≈ 5")
         XCTAssertEqual(ReadableText.clean("kostet 5 $ und 7 $"), "kostet 5 $ und 7 $")
         XCTAssertEqual(ReadableText.clean("snake_case und 2*3*4"), "snake_case und 2*3*4")
@@ -123,7 +106,7 @@ final class SpeechAdoptionTests: XCTestCase {
         for (model, language) in [(SpeechModelID.supertonic3, SpeechLanguage?.none), (.phonon40m, .de), (.parakeetUltra, nil), (.nemotron, nil)] where !SpeechModelPaths.isInstalled(model, language: language) {
             let start = Date()
             try await SpeechModelInstaller.install(model, language: language) { _, _ in }
-            report.append("übernommen \(model.title): \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+            report.append("geladen \(model.title): \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
         }
         var samples: [Float] = []
         for id in ["phonon40m/de/Nele", "phonon40m/de/Anton", "supertonic3/de/F1", "supertonic3/de/M5"] {

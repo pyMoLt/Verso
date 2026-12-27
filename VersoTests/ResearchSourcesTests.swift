@@ -33,6 +33,10 @@ final class ResearchSourcesTests: XCTestCase {
     }
 
     @MainActor func testUsageBadgeNumbersStayShort() {
+        defer { Loc.current = .english }
+        Loc.current = .english
+        XCTAssertEqual(UsageBadge.compact(1_234), "1.2k")
+        Loc.current = .german
         XCTAssertEqual(UsageBadge.compact(7), "7")
         XCTAssertEqual(UsageBadge.compact(999), "999")
         XCTAssertEqual(UsageBadge.compact(1_000), "1k")

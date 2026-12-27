@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - DocumentBadgeView
 
 struct DocumentBadgeView: View {
+    @Environment(\.isSimplified) private var isSimplified
     let message: ChatMessage
     @State private var showPreview = false
     @State private var showProcessingPreview = false
@@ -79,32 +80,34 @@ struct DocumentBadgeView: View {
                 
                 // Actions
                 if doc.status == .completed {
-                    // Lern-Aktionen direkt aus dem Dokument: Karteikarten bzw. Quiz aus dem extrahierten Text erzeugen.
-                    Button {
-                        NotificationCenter.default.post(name: .studyDocumentRequested, object: nil,
-                                                      userInfo: ["text": doc.extractedText, "mode": "flashcards"])
-                    } label: {
-                        Image(systemName: "rectangle.stack.badge.person.crop")
-                            .uiFont(.headline)
-                            .foregroundColor(DS.Ink.quiz)
-                            .padding(8)
-                            .background(Circle().fill(DS.Ink.quiz.opacity(0.1)))
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("Karteikarten aus diesem Dokument erzeugen"))
+                    if !isSimplified {
+                        // Lern-Aktionen direkt aus dem Dokument: Karteikarten bzw. Quiz aus dem extrahierten Text erzeugen.
+                        Button {
+                            NotificationCenter.default.post(name: .studyDocumentRequested, object: nil,
+                                                          userInfo: ["text": doc.extractedText, "mode": "flashcards"])
+                        } label: {
+                            Image(systemName: "rectangle.stack.badge.person.crop")
+                                .uiFont(.headline)
+                                .foregroundColor(DS.Ink.quiz)
+                                .padding(8)
+                                .background(Circle().fill(DS.Ink.quiz.opacity(0.1)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("Karteikarten aus diesem Dokument erzeugen"))
 
-                    Button {
-                        NotificationCenter.default.post(name: .studyDocumentRequested, object: nil,
-                                                      userInfo: ["text": doc.extractedText, "mode": "quiz"])
-                    } label: {
-                        Image(systemName: "checkmark.circle.badge.questionmark")
-                            .uiFont(.headline)
-                            .foregroundColor(DS.Ink.quiz)
-                            .padding(8)
-                            .background(Circle().fill(DS.Ink.quiz.opacity(0.1)))
+                        Button {
+                            NotificationCenter.default.post(name: .studyDocumentRequested, object: nil,
+                                                          userInfo: ["text": doc.extractedText, "mode": "quiz"])
+                        } label: {
+                            Image(systemName: "checkmark.circle.badge.questionmark")
+                                .uiFont(.headline)
+                                .foregroundColor(DS.Ink.quiz)
+                                .padding(8)
+                                .background(Circle().fill(DS.Ink.quiz.opacity(0.1)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("Quiz aus diesem Dokument erzeugen"))
                     }
-                    .buttonStyle(.plain)
-                    .help(L("Quiz aus diesem Dokument erzeugen"))
 
                     Button(action: { showPreview = true }) {
                         Image(systemName: "eye")
@@ -141,7 +144,7 @@ struct DocumentBadgeView: View {
             if isTranscript, doc.status == .completed {
                 HStack(spacing: 6) {
                     transcriptChip(L("Kernpunkte"), systemImage: "list.bullet", mode: "keypoints", text: doc.extractedText)
-                    transcriptChip(L("Karten vorschlagen"), systemImage: "rectangle.on.rectangle.angled", mode: "flashcards", text: doc.extractedText)
+                    if !isSimplified { transcriptChip(L("Karten vorschlagen"), systemImage: "rectangle.on.rectangle.angled", mode: "flashcards", text: doc.extractedText) }
                     transcriptChip(L("Zusammenfassung"), systemImage: "text.alignleft", mode: "summary", text: doc.extractedText)
                 }
                 .padding(.leading, 4)

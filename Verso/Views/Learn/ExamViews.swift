@@ -35,7 +35,7 @@ struct ExamSetupDialog: View {
                 VStack(spacing: DS.Space.m) {
                     ProgressView()
                     Text(L("Fragen werden erstellt …")).foregroundStyle(.secondary)
-                    Button(L("Abbrechen")) { task?.cancel(); isGenerating = false }
+                    Button(L("Abbrechen")) { task?.cancel(); isGenerating = false }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                 }
                 .frame(maxWidth: .infinity, minHeight: 180)
             } else {
@@ -43,7 +43,7 @@ struct ExamSetupDialog: View {
             }
         }
         .padding(DS.Space.l)
-        .frame(width: 500)
+        .frame(maxWidth: 500)
         .onDisappear { task?.cancel() }
     }
 
@@ -83,7 +83,7 @@ struct ExamSetupDialog: View {
             }
             HStack {
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(L("Klausur erstellen")) { generate() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
@@ -161,7 +161,7 @@ struct ExamView: View {
             } else {
                 VStack(spacing: DS.Space.s) {
                     Text(L("Diese Probeklausur gibt es nicht mehr.")).foregroundStyle(.secondary)
-                    Button(L("Zurück")) { viewModel.goBack() }
+                    Button(L("Zurück")) { viewModel.goBack() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -278,7 +278,7 @@ struct ExamView: View {
                     if let dictationError { Text(dictationError).uiFont(.caption).foregroundStyle(DS.Accent.rose) }
                 }
                 HStack {
-                    Button(L("Zurück")) { go(to: index - 1) }.disabled(index == 0)
+                    Button(L("Zurück")) { go(to: index - 1) }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).disabled(index == 0)
                     Spacer()
                     if index < exam.questions.count - 1 {
                         Button(L("Weiter")) { go(to: index + 1) }
@@ -344,7 +344,7 @@ struct ExamView: View {
         let failed = exam.questions.filter { exam.grade(for: $0)?.failed == true }.count
         return VStack(alignment: .leading, spacing: DS.Space.l) {
             HStack(alignment: .firstTextBaseline, spacing: DS.Space.l) {
-                Text("\(exam.percent) %").uiFont(size: 40, weight: .semibold, design: .rounded)
+                Text(Loc.percent(exam.percent)).uiFont(size: 40, weight: .semibold, design: .rounded)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("\(exam.totalScore) von \(exam.maxScore) Punkten")).uiFont(.callout, weight: .medium).monospacedDigit()
                     if exam.hasFailedGrades {

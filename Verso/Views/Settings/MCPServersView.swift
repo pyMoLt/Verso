@@ -5,6 +5,22 @@ import SwiftUI
 // Eigene Werkzeuge anschließen: als Befehl auf diesem Mac (stdio) oder über eine Adresse (HTTP).
 // Vor dem ersten Start eines Befehls zeigt Verso ihn vollständig und fragt nach.
 
+/// Kurzanleitung, zugeklappt am Ende der Seite.
+struct MCPGuide: View {
+    var body: some View {
+        SettingsDisclosureSection(title: L("So geht's"), subtitle: L("Kurzanleitung für MCP-Server")) {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                Text(L("Ein MCP-Server stellt dem Modell zusätzliche Werkzeuge bereit, zum Beispiel deine Notizen, Dateien oder eine eigene Wissensdatenbank."))
+                Text(L("Beispiel für einen Befehl: npx mit den Argumenten -y @modelcontextprotocol/server-filesystem ~/Dokumente."))
+                Text(L("Umgebungsvariablen (z. B. API-Schlüssel) und Kopfzeilen liegen im Schlüsselbund, nicht in den Einstellungsdateien."))
+            }
+            .uiFont(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct MCPServersView: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var manager = MCPManager.shared
@@ -15,10 +31,11 @@ struct MCPServersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             if viewModel.answerMode != .agentic {
-                Label(L("Das aktive Modell arbeitet gerade im Modus „\(viewModel.answerMode.title)“. MCP-Werkzeuge stehen nur im agentischen Modus bereit (Modell & KI → Arbeitsweise)."), systemImage: "info.circle")
+                Label(L("Das aktive Modell arbeitet gerade im Modus „\(viewModel.answerMode.title)“. MCP-Werkzeuge stehen nur im agentischen Modus bereit (Server & KI → Arbeitsweise)."), systemImage: "info.circle")
                     .uiFont(size: 12.5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            settingsSection(icon: "point.3.connected.trianglepath.dotted", title: L("Eingetragene Server"), tint: DS.Accent.indigo) {
+            FeatureSwitchCard(viewModel: viewModel, feature: .mcp)
+            settingsSection(icon: "point.3.connected.trianglepath.dotted", title: L("MCP-Server"), tint: DS.Accent.indigo) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     if viewModel.mcpServers.isEmpty {
                         Text(L("Noch kein Server eingetragen. Ohne Server hat dieser Schalter keine Wirkung."))
@@ -48,17 +65,6 @@ struct MCPServersView: View {
                     self.editing = nil
                 }
                 .id(editing.id)
-            }
-
-            settingsSection(icon: "questionmark.circle", title: L("So geht's"), tint: DS.Accent.cyan) {
-                VStack(alignment: .leading, spacing: DS.Space.s) {
-                    Text(L("Ein MCP-Server stellt dem Modell zusätzliche Werkzeuge bereit, zum Beispiel deine Notizen, Dateien oder eine eigene Wissensdatenbank."))
-                    Text(L("Beispiel für einen Befehl: npx mit den Argumenten -y @modelcontextprotocol/server-filesystem ~/Dokumente."))
-                    Text(L("Umgebungsvariablen (z. B. API-Schlüssel) und Kopfzeilen liegen im Schlüsselbund, nicht in den Einstellungsdateien."))
-                }
-                .uiFont(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -141,7 +147,7 @@ struct MCPServersView: View {
             Text(server.tools.isEmpty ? L("Noch nicht verbunden")
                  : (server.tools.count == 1 ? L("1 Werkzeug gespeichert – startet beim ersten Aufruf")
                     : L("\(server.tools.count) Werkzeuge gespeichert – startet beim ersten Aufruf")))
-                .uiFont(.caption).foregroundStyle(.secondary)
+                .uiFont(.caption).foregroundStyle(Color.secondary)
         }
     }
 
@@ -213,37 +219,34 @@ private struct MCPServerEditor: View {
                         tint: DS.Accent.indigo) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 field(L("Name")) {
-                    TextField(L("z. B. Notizen"), text: $server.name).textFieldStyle(.roundedBorder)
+                    TextField(L("z. B. Notizen"), text: $server.name).modifier(SettingsFieldStyle())
                 }
                 PillPicker(options: MCPServerConfig.Transport.allCases, selection: $server.transport,
                            label: { $0 == .stdio ? L("Befehl auf diesem Mac") : L("Adresse (HTTP)") }, compact: true)
                 if server.transport == .stdio {
                     field(L("Befehl")) {
                         TextField(L("z. B. npx oder /opt/homebrew/bin/mein-server"), text: $server.command)
-                            .textFieldStyle(.roundedBorder)
-                            .uiFont(size: 12, design: .monospaced)
+                            .modifier(SettingsFieldStyle(monospaced: true))
                     }
                     field(L("Argumente")) {
                         TextField(L("z. B. -y @modelcontextprotocol/server-filesystem ~/Dokumente"), text: $argumentsLine)
-                            .textFieldStyle(.roundedBorder)
-                            .uiFont(size: 12, design: .monospaced)
+                            .modifier(SettingsFieldStyle(monospaced: true))
                     }
                     field(L("Ordner (optional)")) {
                         TextField(L("Standard: dein Benutzerordner"), text: $server.workingDirectory)
-                            .textFieldStyle(.roundedBorder)
+                            .modifier(SettingsFieldStyle())
                     }
                     field(L("Umgebung (optional, eine Zeile je NAME=Wert)")) { secretEditor }
                 } else {
                     field(L("Adresse")) {
                         TextField("https://…/mcp", text: $server.url)
-                            .textFieldStyle(.roundedBorder)
-                            .uiFont(size: 12, design: .monospaced)
+                            .modifier(SettingsFieldStyle(monospaced: true))
                     }
                     field(L("Kopfzeilen (optional, eine Zeile je Name: Wert)")) { secretEditor }
                 }
                 HStack {
                     Spacer()
-                    Button(L("Abbrechen"), action: onCancel)
+                    Button(L("Abbrechen"), action: onCancel).buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                     Button(L("Sichern")) {
                         var result = server
                         result.name = result.name.trimmingCharacters(in: .whitespacesAndNewlines)

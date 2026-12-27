@@ -8,8 +8,7 @@ nonisolated struct Passage: Equatable, Sendable {
     var score: Double = 0
 }
 
-/// Absatz-Zerlegung und Keyword-Relevanz (BM25) – Port aus PdfAndDocs (`research/rank.py`,
-/// `verify_retrieval.py`). Läuft ohne Modell und ohne Netzwerk.
+/// Absatz-Zerlegung und Keyword-Relevanz (BM25). Läuft ohne Modell und ohne Netzwerk.
 nonisolated enum PassageRanker {
 
     // MARK: Zerlegen

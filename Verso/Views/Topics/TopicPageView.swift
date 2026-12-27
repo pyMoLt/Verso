@@ -178,7 +178,7 @@ struct TopicPageView: View {
                 viewModel.navigate(to: .learn(.mistakes))
             }
             TopicTile(title: L("Probeklausur"), systemImage: "doc.text.magnifyingglass", tint: topic.color.color,
-                      value: lastExam.flatMap { $0.hasFailedGrades ? nil : "\($0.percent) %" },
+                      value: lastExam.flatMap { $0.hasFailedGrades ? nil : Loc.percent($0.percent) },
                       detail: lastExam.map { exam in
                           exam.hasFailedGrades ? L("Letzte Klausur noch nicht ganz bewertet")
                                                : L("zuletzt am \(exam.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Loc.locale)))")
@@ -302,9 +302,14 @@ struct TopicPageView: View {
                                 }
                             }
                         } label: {
-                            Text(L("Verwenden")).uiFont(size: 12, weight: .medium, design: .rounded)
+                            HStack(spacing: 4) {
+                                Text(L("Verwenden")).uiFont(size: 12, weight: .medium, design: .rounded)
+                                Image(systemName: "chevron.down").uiFont(size: 8.5, weight: .bold)
+                            }
+                            .foregroundStyle(DS.Ink.accent)
+                            .contentShape(Rectangle())
                         }
-                        .menuStyle(.borderlessButton)
+                        .buttonStyle(.plain)
                         .fixedSize()
                         .padding(.trailing, DS.Space.m)
                         }
@@ -340,6 +345,7 @@ private struct TopicTile: View {
     let detail: String
     let actionTitle: String?
     let action: () -> Void
+    @Environment(\.uiScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -347,6 +353,7 @@ private struct TopicTile: View {
                 Image(systemName: systemImage).foregroundStyle(tint)
                 Text(title).uiFont(size: 13, weight: .semibold, design: .rounded)
             }
+            .frame(height: 18 * max(1, scale))
             if let value {
                 Text(value).uiFont(size: 26, weight: .semibold, design: .rounded)
             }

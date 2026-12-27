@@ -13,6 +13,8 @@ nonisolated final class LlamaRerankModel {
         case probability
         /// Mittelwert der Token-Vektoren mal Gewichte aus der Modelldatei (Nemotron).
         case linearHead
+        /// Alle Texte stehen in einem Durchgang, die Vektoren an festen Marken ergeben die Werte (Jina v3).
+        case listwise
     }
 
     enum ModelError: LocalizedError {
@@ -36,38 +38,65 @@ nonisolated final class LlamaRerankModel {
     private let vocab: OpaquePointer
     private let template: String?
     private let head: LinearHead?
+    private let projector: ListwiseProjector?
     private let width: Int
+    private let limits: Limits
 
-    /// Texte je Durchgang: genug für die Auslastung der GPU, klein genug für wenig Speicher.
-    private static let maxBatchTokens = 4_096
-    private static let maxSequences = 8
+    /// Texte je Durchgang und Threads: genug für die Auslastung der GPU, klein genug für wenig Speicher.
+    struct Limits: Equatable, Sendable {
+        var batchTokens = 4_096
+        var sequences = 8
+        var threads = 4
+
+        init(batchTokens: Int = 4_096, sequences: Int = 8, threads: Int = 4) {
+            (self.batchTokens, self.sequences, self.threads) = (batchTokens, sequences, threads)
+        }
+
+        init(_ energy: EffectiveEnergyProfile) {
+            self.init(batchTokens: energy.rerankBatchTokens, sequences: energy.rerankMaxSequences, threads: energy.llamaThreads)
+        }
+    }
+
+    private static let listwiseContext = 8_192
+    private static let listwiseWindow = 8_128
+    /// Mehr Texte je Durchgang verwässern den Vergleich.
+    private static let listwiseDocuments = 20
     private static let maxDocumentTokens = 480
     private static let maxQueryTokens = 128
 
-    private static let backend: Void = {
+    static let backend: Void = {
         // Ohne diese Angabe hält Metal nach dem Entladen einen Thread am Leben, der dauernd aufwacht.
         setenv("GGML_METAL_NO_RESIDENCY", "1", 1)
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
     }()
 
-    init(file: URL, scoring: Scoring) throws {
+    init(file: URL, scoring: Scoring, limits: Limits = Limits()) throws {
         _ = Self.backend
         self.scoring = scoring
+        self.limits = limits
+        let isListwise = scoring == .listwise
         var modelParameters = llama_model_default_params()
         modelParameters.n_gpu_layers = 999
         guard let model = llama_model_load_from_file(file.path, modelParameters) else { throw ModelError.cannotLoad }
         var parameters = llama_context_default_params()
-        let tokens = UInt32(Self.maxBatchTokens)
+        let tokens = UInt32(isListwise ? Self.listwiseContext : limits.batchTokens)
         parameters.n_ctx = tokens
         parameters.n_batch = tokens
-        parameters.n_ubatch = tokens
-        parameters.n_seq_max = UInt32(Self.maxSequences)
+        // Ein langer Prompt darf in Teilen durch die GPU, ein Bündel kurzer Texte muss am Stück hinein.
+        parameters.n_ubatch = isListwise ? 1_024 : tokens
+        parameters.n_seq_max = isListwise ? 1 : UInt32(limits.sequences)
+        parameters.n_threads = Int32(limits.threads)
+        parameters.n_threads_batch = Int32(limits.threads)
         parameters.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
         parameters.offload_kqv = true
         parameters.kv_unified = true
         parameters.embeddings = true
-        parameters.pooling_type = scoring == .linearHead ? LLAMA_POOLING_TYPE_MEAN : LLAMA_POOLING_TYPE_RANK
+        parameters.pooling_type = switch scoring {
+        case .listwise: LLAMA_POOLING_TYPE_NONE
+        case .linearHead: LLAMA_POOLING_TYPE_MEAN
+        case .logit, .probability: LLAMA_POOLING_TYPE_RANK
+        }
         guard let context = llama_init_from_model(model, parameters) else {
             llama_model_free(model)
             throw ModelError.cannotLoad
@@ -84,8 +113,10 @@ nonisolated final class LlamaRerankModel {
         width = Int(llama_model_n_embd(model))
         template = llama_model_chat_template(model, "rerank").map { String(cString: $0) }
         head = scoring == .linearHead ? LinearHead(modelFile: file) : nil
+        projector = isListwise ? try? ListwiseProjector(file: file.deletingLastPathComponent().appendingPathComponent("projector.safetensors")) : nil
         // Ab hier räumt `deinit` auf.
         if scoring == .linearHead, head?.weights.count != width { throw ModelError.cannotLoad }
+        if isListwise, projector?.inputWidth != width { throw ModelError.cannotLoad }
     }
 
     deinit {
@@ -94,9 +125,10 @@ nonisolated final class LlamaRerankModel {
         llama_model_free(model)
     }
 
-    /// Werte von 0 bis 1 in der Reihenfolge der Texte.
-    func scores(query: String, documents: [String], deadline: Date) throws -> [Double] {
+    /// Werte von 0 bis 1 in der Reihenfolge der Texte. `rest`: Pause nach so viel Rechenzeit (Sekunden).
+    func scores(query: String, documents: [String], deadline: Date, rest: (Double) -> Double = { _ in 0 }) throws -> [Double] {
         guard !documents.isEmpty else { return [] }
+        if let projector { return try listwiseScores(query: query, documents: documents, projector: projector, deadline: deadline, rest: rest) }
         // Nach Länge sortiert füllen sich die Durchgänge gleichmäßig.
         let inputs = documents.enumerated().map { (index: $0.offset, tokens: tokens(query: query, document: $0.element)) }
             .sorted { $0.tokens.count < $1.tokens.count }
@@ -105,9 +137,10 @@ nonisolated final class LlamaRerankModel {
         while start < inputs.count {
             try Task.checkCancellation()
             guard Date() < deadline else { throw ModelError.tooSlow }
+            let began = Date()
             reset()
             var end = start, used = 0
-            while end < inputs.count, end - start < Self.maxSequences, used + inputs[end].tokens.count <= Self.maxBatchTokens {
+            while end < inputs.count, end - start < limits.sequences, used + inputs[end].tokens.count <= limits.batchTokens {
                 try add(inputs[end].tokens, sequence: Int32(end - start))
                 used += inputs[end].tokens.count
                 end += 1
@@ -119,12 +152,54 @@ nonisolated final class LlamaRerankModel {
                 result[inputs[position].index] = switch scoring {
                 case .probability: min(1, max(0, Double(output[0])))
                 case .linearHead: Self.sigmoid(head?.logit(UnsafeBufferPointer(start: output, count: width)) ?? 0)
-                case .logit: Self.sigmoid(Double(output[0]))
+                case .logit, .listwise: Self.sigmoid(Double(output[0]))
                 }
             }
             start = end
+            if start < inputs.count { Self.pause(since: began, deadline: deadline, rest: rest) }
         }
         return result
+    }
+
+    /// Alle Texte und die Frage in einem Prompt; passen nicht alle hinein, folgt ein weiterer Durchgang.
+    private func listwiseScores(query: String, documents: [String], projector: ListwiseProjector, deadline: Date, rest: (Double) -> Double) throws -> [Double] {
+        let question = String(query.prefix(Self.maxQueryTokens * 4))
+        let texts = documents.map { detokenizedPrefix(of: String($0.prefix(Self.maxDocumentTokens * 4))) }
+        guard let documentMark = tokenize(ListwisePrompt.documentMark, special: true).first,
+              let queryMark = tokenize(ListwisePrompt.queryMark, special: true).first else { throw ModelError.cannotProcess }
+        func prompt(_ range: Range<Int>) -> [llama_token] { tokenize(ListwisePrompt.build(query: question, documents: Array(texts[range])), special: true) }
+
+        var result: [Double] = []
+        while result.count < texts.count {
+            try Task.checkCancellation()
+            guard Date() < deadline else { throw ModelError.tooSlow }
+            let began = Date(), start = result.count
+            var end = min(texts.count, start + Self.listwiseDocuments)
+            var tokens = prompt(start..<end)
+            while tokens.count > Self.listwiseWindow, end - start > 1 {
+                end = start + max(1, min(end - start - 1, (end - start) * Self.listwiseWindow / tokens.count))
+                tokens = prompt(start..<end)
+            }
+            let marks = tokens.indices.filter { tokens[$0] == documentMark }
+            guard tokens.count <= Self.listwiseContext, marks.count == end - start, let queryPosition = tokens.lastIndex(of: queryMark) else { throw ModelError.cannotProcess }
+            reset()
+            try add(tokens, sequence: 0) { $0 == queryPosition || tokens[$0] == documentMark }
+            try process()
+            func vector(_ position: Int) throws -> [Float] {
+                guard let output = llama_get_embeddings_ith(context, Int32(position)) else { throw ModelError.cannotProcess }
+                return Array(UnsafeBufferPointer(start: output, count: width))
+            }
+            result += projector.scores(query: try vector(queryPosition), documents: try marks.map(vector))
+            if result.count < texts.count { Self.pause(since: began, deadline: deadline, rest: rest) }
+        }
+        return result
+    }
+
+    /// Pause im Sparmodus, solange danach noch genug Zeit für den nächsten Durchgang bleibt.
+    private static func pause(since began: Date, deadline: Date, rest: (Double) -> Double) {
+        let worked = Date().timeIntervalSince(began), pause = rest(worked)
+        guard pause > 0, Date().addingTimeInterval(pause + 2 * worked) < deadline else { return }
+        Thread.sleep(forTimeInterval: pause)
     }
 
     // MARK: Eingabe
@@ -172,13 +247,13 @@ nonisolated final class LlamaRerankModel {
         llama_batch_ext_clear(batch)
     }
 
-    private func add(_ tokens: [llama_token], sequence: Int32) throws {
+    private func add(_ tokens: [llama_token], sequence: Int32, wantsOutput: (Int) -> Bool = { _ in true }) throws {
         for (position, token) in tokens.enumerated() {
             let index = llama_batch_ext_add_token(batch, sequence, token)
             guard index >= 0 else { throw ModelError.cannotProcess }
             var positions: [llama_pos] = [llama_pos(position), 0, 0, 0]
             _ = llama_batch_ext_set_pos(batch, index, &positions)
-            _ = llama_batch_ext_set_output_embd(batch, index, true)
+            _ = llama_batch_ext_set_output_embd(batch, index, wantsOutput(position))
         }
     }
 

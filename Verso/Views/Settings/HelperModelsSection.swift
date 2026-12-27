@@ -1,37 +1,25 @@
 import SwiftUI
 
-/// Einstellungen → Modelle → Modell & KI → „Hilfsmodelle (optional)“: Hintergrundmodell und Reranker.
-/// Zugeklappt zeigt die Zeile, was gerade gilt.
+/// Einstellungen → Server & KI: Hintergrundmodell und Reranker.
 struct HelperModelsSection: View {
     @ObservedObject var viewModel: ChatViewModel
-    @ObservedObject private var store = LocalRerankerStore.shared
-
-    private var status: String {
-        L("Hintergrund: \(BackgroundModelSettings.status(viewModel))") + " · " + L("Reranker: \(RerankerSettings.status(viewModel))")
-    }
+    @ObservedObject private var background = LocalBackgroundModelStore.shared
+    @ObservedObject private var reranker = LocalRerankerStore.shared
 
     var body: some View {
-        SettingsDisclosureSection(title: L("Hilfsmodelle (optional)"), subtitle: status, icon: "square.stack.3d.up", isInitiallyExpanded: false) {
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                Text(L("Kleine Modelle für Nebenaufgaben. Ohne sie erledigt alles das Hauptmodell; Sprachmodelle zum Vorlesen und Diktieren stehen unter „Sprache & Audio“."))
-                    .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HelperHeading(text: L("Hintergrundmodell"))
-                BackgroundModelSettings(viewModel: viewModel)
-                SettingsHairline()
-                HelperHeading(text: L("Reranker"))
-                RerankerSettings(viewModel: viewModel)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        settingsSection(icon: "square.stack.3d.up", title: L("Hintergrundmodell"), trailing: { StatusText(BackgroundModelSettings.status(viewModel)) }) {
+            BackgroundModelSettings(viewModel: viewModel)
+        }
+        settingsSection(icon: "arrow.up.arrow.down", title: L("Reranker"), trailing: { StatusText(RerankerSettings.status(viewModel)) }) {
+            RerankerSettings(viewModel: viewModel)
         }
     }
-}
 
-private struct HelperHeading: View {
-    let text: String
-    var body: some View {
-        Text(text).uiFont(size: 13.5, weight: .semibold, design: .rounded).foregroundStyle(DS.Ink.primary)
-            .accessibilityAddTraits(.isHeader)
-            .modifier(SearchHighlight(title: text))
+    /// Was gerade gilt, neben der Überschrift.
+    private struct StatusText: View {
+        let text: String
+        init(_ text: String) { self.text = text }
+        var body: some View { Text(text).uiFont(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
     }
 }
 
@@ -39,14 +27,18 @@ private struct HelperHeading: View {
 
 struct BackgroundModelSettings: View {
     @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject private var store = LocalBackgroundModelStore.shared
+    @State private var testResult: String?
+    @State private var isTesting = false
 
     /// Der Server, dessen Hintergrundmodell hier eingestellt wird.
-    private var index: Int? {
-        let id = viewModel.backgroundProfileID ?? viewModel.activeProfileID
-        return viewModel.profiles.firstIndex { $0.id == id } ?? viewModel.profiles.indices.first
-    }
+    private var profile: EndpointProfile? { viewModel.activeProfile.map(viewModel.backgroundProfile) }
 
     static func status(_ viewModel: ChatViewModel) -> String {
+        if viewModel.backgroundModelSource == .onDevice {
+            guard let model = viewModel.localBackgroundModelID, model.isInstalled else { return L("keines gewählt") }
+            return model.title
+        }
         guard let main = viewModel.activeProfile else { return L("kein Server") }
         let profile = viewModel.backgroundProfile(for: main)
         let model = ChatRequestBuilder(profile: profile).model(for: .background(useBackgroundModel: true, disableThinking: false))
@@ -55,36 +47,120 @@ struct BackgroundModelSettings: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(L("Schreibt Chat-Titel, Bildbeschreibungen und Zusammenfassungen. Antwortet es nicht, übernimmt das Hauptmodell."))
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            Text(L("Schreibt Chat-Titel, ordnet Themen zu und sammelt Glossare. Antwortet es nicht, übernimmt das Hauptmodell."))
                 .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if let index {
-                HStack(alignment: .top, spacing: DS.Space.m) {
-                    labeledField(L("Server")) {
-                        ServerMenu(viewModel: viewModel, selection: $viewModel.backgroundProfileID)
-                    }
-                    .frame(width: 210)
-                    labeledField(L("Modell für Hintergrund-Aufgaben")) {
-                        ModelNameField(text: $viewModel.profiles[index].backgroundJobModel,
-                                       placeholder: L("Leer = \(viewModel.profiles[index].model)"),
-                                       models: viewModel.cachedModelsByProfile[viewModel.profiles[index].id] ?? [],
-                                       emptyOptionLabel: L("Modell des Servers verwenden (Standard)"))
-                            .settingHelp(L("Spart Zeit bei Hintergrund-Jobs. Quiz und Karteikarten nutzen weiterhin immer das Haupt-Modell."))
-                    }
-                    .frame(maxWidth: .infinity)
+            FlowModeStrip(options: BackgroundModelSource.allCases, selection: $viewModel.backgroundModelSource, label: \.title, explanation: explanation)
+                .accessibilityLabel(L("Hintergrundmodell"))
+            switch viewModel.backgroundModelSource {
+            case .sameEndpoint: modelField
+            case .otherEndpoint:
+                AdaptiveColumns {
+                    labeledField(L("Server")) { ServerMenu(viewModel: viewModel, selection: $viewModel.backgroundProfileID) }
+                    modelField
                 }
-                .task(id: viewModel.profiles[index].id) {
-                    let profile = viewModel.profiles[index]
-                    if (viewModel.cachedModelsByProfile[profile.id] ?? []).isEmpty { await viewModel.loadModelsForProfile(profile) }
+            case .onDevice: localModels
+            }
+        }
+        .task(id: profile?.id) {
+            guard let profile, (viewModel.cachedModelsByProfile[profile.id] ?? []).isEmpty else { return }
+            await viewModel.loadModelsForProfile(profile)
+        }
+    }
+
+    private func explanation(_ source: BackgroundModelSource) -> String {
+        switch source {
+        case .sameEndpoint: L("Derselbe Server, auf Wunsch mit einem kleineren Modell.")
+        case .otherEndpoint: L("Ein anderer eingerichteter Server, damit das Hauptmodell frei bleibt.")
+        case .onDevice: L("Ein kleines Modell auf diesem Mac. Bilder beschreibt weiterhin das Hauptmodell.")
+        }
+    }
+
+    @ViewBuilder
+    private var modelField: some View {
+        if let profile {
+            labeledField(L("Modell für Hintergrund-Aufgaben")) {
+                ModelNameField(text: viewModel.binding(for: profile).backgroundJobModel,
+                               placeholder: L("Leer = \(profile.model)"),
+                               models: viewModel.cachedModelsByProfile[profile.id] ?? [],
+                               emptyOptionLabel: L("Modell des Servers verwenden (Standard)"))
+                    .settingHelp(L("Spart Zeit bei Hintergrund-Jobs. Quiz und Karteikarten nutzen weiterhin immer das Haupt-Modell."))
+            }
+        }
+    }
+
+    // MARK: Auf diesem Mac
+
+    private var recommended: LocalBackgroundModelID {
+        let hardware = PowerManager.shared.hardware
+        return .recommended(for: hardware.resolvedMemoryClass(for: viewModel.energy.hardwareMemoryTier), physicalGB: hardware.physicalMemoryGB)
+    }
+
+    private var localModels: some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            CardGrid(items: LocalBackgroundModelID.allCases, minWidth: 250, maxColumns: 2) { model in
+                ModelCard(title: model.title, isRecommended: model == recommended, summary: model.summary, license: model.license,
+                          downloadBytes: model.file.bytes, state: store.state(model), isUsed: viewModel.localBackgroundModelID == model,
+                          actions: .init(use: { use(model) },
+                                         load: { store.install(model) { if viewModel.localBackgroundModelID?.isInstalled != true { use(model) } } },
+                                         cancel: { store.cancel(model) }, remove: { remove(model) })) {
+                    ModelBadge(text: "", bolts: model.speed, help: L("Tempo"))
+                    ModelBadge(text: "", stars: model.accuracy, help: L("Genauigkeit"))
+                    ModelBadge(text: L("\(FileSize.text(Int64(model.memoryMB) * 1_000_000)) RAM"), symbol: "memorychip")
                 }
             }
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                Text(testResult ?? L("Nach getaner Arbeit gibt das Modell den Speicher wieder frei."))
+                    .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: test) { if isTesting { ProgressView().controlSize(.mini) } else { Text(L("Testen")) } }
+                    .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald))
+                    .disabled(isTesting || viewModel.localBackgroundModelID?.isInstalled != true)
+            }
+        }
+    }
+
+    private func use(_ model: LocalBackgroundModelID) {
+        viewModel.localBackgroundModelID = model
+        testResult = nil
+    }
+
+    private func remove(_ model: LocalBackgroundModelID) {
+        if viewModel.localBackgroundModelID == model { viewModel.localBackgroundModelID = nil }
+        testResult = nil
+        Task { await store.remove(model) }
+    }
+
+    /// Ein echter Titel mit Fach, samt Dauer.
+    private func test() {
+        guard let model = viewModel.localBackgroundModelID else { return }
+        isTesting = true
+        testResult = nil
+        Task {
+            let start = Date()
+            do {
+                let raw = try await LocalBackgroundLLMEngine.shared.complete(model, messages: [
+                    LocalLLMMessage(role: "system", content: ChatViewModel.backgroundSystemPrompt),
+                    LocalLLMMessage(role: "user", content: L("Warum hemmt ATP die Phosphofructokinase in der Glykolyse?") + "\n\n" +
+                                    "Gib diesem Gespräch einen Titel aus 2–4 Wörtern und ordne es einem Fach zu. Antworte nur mit JSON: {\"title\": \"…\", \"subject\": \"…\"}"),
+                ], maxTokens: 128, wantsJSON: true)
+                let seconds = Date().timeIntervalSince(start).formatted(.number.precision(.fractionLength(1)).locale(Loc.locale))
+                if let parsed = ChatViewModel.parseTitleAndSubject(raw), !parsed.title.isEmpty {
+                    testResult = L("Funktioniert (\(seconds) s): „\(parsed.title)“, Fach „\(parsed.subject ?? "–")“")
+                } else {
+                    testResult = L("Das Modell antwortet, aber nicht im verlangten Format. Nimm ein größeres.")
+                }
+            } catch {
+                testResult = L("Fehler: \(UserFacingError.message(error))")
+            }
+            isTesting = false
         }
     }
 }
 
 // MARK: - Reranker
 
-/// Auswahl des Rerankers. Steht unter „Modell & KI“ und unter „Recherche“; beide zeigen dieselbe Einstellung.
+/// Auswahl des Rerankers. Die Seite „Recherche“ verweist hierher.
 struct RerankerSettings: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var store = LocalRerankerStore.shared
@@ -92,6 +168,7 @@ struct RerankerSettings: View {
     @State private var serverNote: String?
     @State private var testResult: String?
     @State private var isTesting = false
+    @State private var showsAllModels = false
 
     private enum Choice: Hashable { case off, mac, server }
 
@@ -113,7 +190,7 @@ struct RerankerSettings: View {
         guard research.rerankerMode == .auto else { return L("aus") }
         switch research.rerankerPlace {
         case .mac:
-            guard let model = research.localReranker, model.isInstalled else { return L("keiner geladen") }
+            guard let model = research.localReranker, model.isInstalled else { return L("keiner gewählt") }
             return model.title
         case .server:
             guard !research.rerankerModel.isEmpty, let profile = viewModel.rerankerProfile else { return L("keiner gewählt") }
@@ -125,63 +202,76 @@ struct RerankerSettings: View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             Text(L("Prüft bei der Websuche, welche Textstellen wirklich zur Frage passen, und sortiert Unpassendes aus. Ohne Reranker entscheidet die Vorauswahl nach Stichwörtern."))
                 .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: DS.Space.m) {
-                PillPicker(options: [Choice.off, .mac, .server], selection: choice, label: {
-                    switch $0 {
-                    case .off: L("Aus")
-                    case .mac: L("Auf diesem Mac")
-                    case .server: L("Server")
-                    }
-                }, compact: true)
-                .accessibilityLabel(L("Reranker"))
-                Spacer(minLength: 0)
-                if choice.wrappedValue != .off {
-                    Button(action: test) {
-                        if isTesting { ProgressView().controlSize(.mini) } else { Text(L("Testen")) }
-                    }
-                    .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald))
-                    .disabled(isTesting || viewModel.selectedReranker == nil)
+            FlowModeStrip(options: [Choice.off, .mac, .server], selection: choice, label: {
+                switch $0 {
+                case .off: L("Aus")
+                case .mac: L("Auf diesem Mac")
+                case .server: L("Server")
                 }
-            }
-            if let testResult {
-                Text(testResult).uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            })
+            .accessibilityLabel(L("Reranker"))
             switch choice.wrappedValue {
             case .off: EmptyView()
             case .mac: localModels
             case .server: serverChoice
             }
+            if choice.wrappedValue != .off {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                    Text(testResult ?? "").uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: test) { if isTesting { ProgressView().controlSize(.mini) } else { Text(L("Testen")) } }
+                        .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald))
+                        .disabled(isTesting || viewModel.selectedReranker == nil)
+                }
+            }
+        }
+    }
+
+    /// Zuerst die empfohlenen und alles, was geladen oder in Benutzung ist; der Rest auf Wunsch.
+    private var visibleModels: [LocalRerankerID] {
+        guard !showsAllModels else { return LocalRerankerID.allCases }
+        return LocalRerankerID.allCases.filter {
+            [.recommended, .bgeM3CoreML].contains($0) || $0 == viewModel.research.localReranker || store.state($0) != .notInstalled
         }
     }
 
     private var localModels: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.m) {
-                ForEach(LocalRerankerID.allCases) { model in
-                    RerankerCard(model: model, state: store.state(model), isUsed: viewModel.research.localReranker == model,
-                                 use: { use(model) },
-                                 load: { store.install(model) { if viewModel.research.localReranker?.isInstalled != true { use(model) } } },
-                                 cancel: { store.cancel(model) },
-                                 remove: { remove(model) })
+            CardGrid(items: visibleModels, minWidth: 250, maxColumns: 2) { model in
+                ModelCard(title: model.title, isRecommended: model == .recommended, origin: model.origin, summary: model.summary, license: model.license,
+                          downloadBytes: model.downloadBytes, state: store.state(model), isUsed: viewModel.research.localReranker == model,
+                          actions: .init(use: { use(model) },
+                                         load: { store.install(model) { if viewModel.research.localReranker?.isInstalled != true { use(model) } } },
+                                         cancel: { store.cancel(model) }, remove: { remove(model) })) {
+                    ModelBadge(text: model.speed.text, symbol: model.speed.symbol, help: L("Tempo: \(model.speed.text)"))
+                    ModelBadge(text: "", stars: model.accuracy, help: L("Genauigkeit"))
+                    ModelBadge(text: L("\(FileSize.text(Int64(model.memoryMB) * 1_000_000)) RAM"), symbol: "memorychip")
+                    if model.runtime == .coreMLANE {
+                        ModelBadge(text: L("Neural Engine"), symbol: "leaf", help: L("Rechnet auf der Neural Engine: schont den Akku und lässt die GPU frei."))
+                    }
                 }
             }
-            Text(L("Tempo, Genauigkeit und Speicher sind gerundete Stufen aus eigenen Messungen auf einem M5 Pro. Der Arbeitsspeicher wird eine Minute nach der letzten Suche wieder frei."))
+            if visibleModels.count < LocalRerankerID.allCases.count || showsAllModels {
+                Button(showsAllModels ? L("Weniger zeigen") : L("Alle \(LocalRerankerID.allCases.count) Reranker zeigen")) {
+                    withAnimation(.easeInOut(duration: 0.18)) { showsAllModels.toggle() }
+                }
+                .buttonStyle(SoftActionButtonStyle())
+            }
+            Text(L("Tempo, Genauigkeit und Speicher sind gerundete Stufen. Kurz nach der letzten Suche wird der Arbeitsspeicher wieder frei; wie schnell, bestimmt der Energiemodus."))
                 .uiFont(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var serverChoice: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack(alignment: .top, spacing: DS.Space.m) {
+            AdaptiveColumns {
                 labeledField(L("Server")) {
                     ServerMenu(viewModel: viewModel, selection: $viewModel.research.rerankerProfileID)
                 }
-                .frame(width: 210)
                 labeledField(L("Reranker-Modell")) {
                     ModelNameField(text: $viewModel.research.rerankerModel, placeholder: L("z. B. Qwen3-Reranker-0.6B"),
                                    models: serverModels.map { ($0, nil) })
                 }
-                .frame(maxWidth: .infinity)
             }
             if let serverNote {
                 Label(serverNote, systemImage: "info.circle").uiFont(.caption).foregroundStyle(.secondary)
@@ -244,108 +334,6 @@ struct RerankerSettings: View {
     }
 }
 
-/// Ein Reranker zum Laden: was er kann, was er kostet und ob er in Benutzung ist.
-private struct RerankerCard: View {
-    let model: LocalRerankerID
-    let state: LocalRerankerStore.State
-    let isUsed: Bool
-    let use: () -> Void, load: () -> Void, cancel: () -> Void, remove: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Text(model.title).uiFont(size: 14, weight: .semibold, design: .rounded)
-                if model == .recommended { Badge(text: L("Empfohlen"), symbol: "hand.thumbsup", tint: DS.Accent.emerald) }
-            }
-            Text(model.origin).uiFont(.caption2).foregroundStyle(.secondary)
-            Text(model.summary).uiFont(.caption).fixedSize(horizontal: false, vertical: true)
-            FlowRow(spacing: 5) {
-                Badge(text: L("Genauigkeit"), symbol: nil, stars: model.accuracy)
-                Badge(text: speed.text, symbol: speed.symbol)
-                Badge(text: L("\(FileSize.text(Int64(model.memoryMB) * 1_000_000)) RAM"), symbol: "memorychip")
-                Badge(text: model.isPrivateUseOnly ? L("\(model.license) · nur privat") : model.license, symbol: "doc.text",
-                      tint: model.isPrivateUseOnly ? DS.Accent.amber : nil)
-            }
-            Spacer(minLength: 0)
-            Divider().opacity(0.4)
-            controls
-        }
-        .padding(DS.Space.m)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).fill(DS.Surface.chip))
-        .overlay {
-            if isUsed, state == .ready {
-                RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(DS.Ink.accent.opacity(0.6), lineWidth: 1.5)
-            }
-        }
-    }
-
-    private var speed: (text: String, symbol: String) {
-        switch model.speed {
-        case .veryFast: (L("Sehr schnell"), "hare.fill")
-        case .fast: (L("Schnell"), "hare")
-        case .medium: (L("Mittel"), "gauge.with.dots.needle.50percent")
-        case .slow: (L("Langsam"), "tortoise")
-        }
-    }
-
-    @ViewBuilder
-    private var controls: some View {
-        HStack(spacing: DS.Space.s) {
-            switch state {
-            case .notInstalled:
-                loadButton(model.copyOnThisMac == nil ? L("Laden · \(FileSize.text(model.download.bytes))") : L("Übernehmen (liegt schon auf diesem Mac)"))
-            case .downloading(let progress):
-                ProgressView(value: progress).frame(maxWidth: 110)
-                Text(progress < 1 ? "\(Int(progress * 100)) %" : L("Prüfe …")).uiFont(.caption2).monospacedDigit().foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button(L("Abbrechen"), action: cancel).buttonStyle(SoftActionButtonStyle())
-            case .ready:
-                if isUsed {
-                    Label(L("In Benutzung"), systemImage: "checkmark.circle.fill").uiFont(.caption, weight: .semibold).foregroundStyle(DS.Accent.emerald)
-                } else {
-                    Button(L("Verwenden"), action: use).buttonStyle(SoftActionButtonStyle(prominent: true))
-                }
-                Spacer(minLength: 0)
-                Button(L("Löschen"), role: .destructive, action: remove).buttonStyle(SoftActionButtonStyle(tint: DS.Accent.rose))
-            case .failed(let message):
-                Text(message).uiFont(.caption2).foregroundStyle(DS.Accent.rose).lineLimit(3).help(message)
-                Spacer(minLength: 0)
-                loadButton(L("Erneut"))
-            }
-        }
-        .frame(minHeight: 28)
-    }
-
-    private func loadButton(_ title: String) -> some View {
-        Button(action: load) { Label(title, systemImage: "arrow.down.circle") }.buttonStyle(SoftActionButtonStyle(prominent: true))
-    }
-
-    private struct Badge: View {
-        let text: String
-        let symbol: String?
-        var tint: Color?
-        var stars: Int?
-
-        var body: some View {
-            HStack(spacing: 4) {
-                if let stars {
-                    HStack(spacing: 1) {
-                        ForEach(1...3, id: \.self) { Image(systemName: $0 <= stars ? "star.fill" : "star").uiFont(size: 8.5) }
-                    }
-                }
-                if let symbol { Image(systemName: symbol).uiFont(size: 9.5) }
-                Text(text).uiFont(size: 11, weight: .medium, design: .rounded)
-            }
-            .foregroundStyle(tint.map { AnyShapeStyle(DS.Ink.text($0)) } ?? AnyShapeStyle(.secondary))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill((tint ?? Color.secondary).opacity(0.12)))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(stars.map { L("\(text): \($0) von 3") } ?? text)
-        }
-    }
-}
-
 // MARK: - Bausteine
 
 /// Welcher eingerichtete Server eine Aufgabe übernimmt; `nil` = derselbe wie beim Hauptmodell.
@@ -398,7 +386,7 @@ struct ModelNameField: View {
                                 HStack {
                                     if text == model.id { Image(systemName: "checkmark") }
                                     if let window = model.contextWindow {
-                                        Text(L("\(model.id)  (\(window / 1024)k ctx)"))
+                                        Text(L("\(model.id) (\(window / 1024)k ctx)"))
                                     } else {
                                         Text(model.id)
                                     }
@@ -411,7 +399,7 @@ struct ModelNameField: View {
                         Text("\(models.count)").uiFont(size: 10, weight: .bold, design: .rounded)
                         Image(systemName: "chevron.down").uiFont(size: 10, weight: .bold)
                     }
-                    .foregroundStyle(DS.Accent.indigo)
+                    .foregroundStyle(DS.Ink.text(DS.Accent.indigo))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(DS.Accent.indigo.opacity(0.14)))

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Einstellungen → Erweitert → „Arbeitsordner der Chats“.
+/// Einstellungen → Erweitert & Daten → „Arbeitsordner der Chats“.
 struct WorkspaceStorageSection: View {
     @ObservedObject var viewModel: ChatViewModel
     @State private var usage: [WorkspaceUsage] = []
@@ -30,10 +30,7 @@ struct WorkspaceStorageSection: View {
                 SettingsHairline()
                 SettingsRow(title: L("Unbenutzte zurücksetzen"), subtitle: L("Wenn in dieser Zeit keine Datei angelegt oder geändert wurde."),
                             icon: "calendar.badge.clock", tint: DS.Accent.indigo) {
-                    Picker("", selection: $viewModel.workspaceUnusedDays) {
-                        ForEach(Self.unusedChoices, id: \.self) { days in Text(days == 0 ? L("Nie") : L("Nach \(days) Tagen")).tag(days) }
-                    }
-                    .labelsHidden().fixedSize()
+                    SettingsPicker(options: Self.unusedChoices, selection: $viewModel.workspaceUnusedDays, label: { $0 == 0 ? L("nie") : L("nach \($0) Tagen") }, width: 150)
                     .accessibilityLabel(L("Unbenutzte zurücksetzen"))
                 }
                 SettingsHairline()

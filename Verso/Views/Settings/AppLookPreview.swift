@@ -7,6 +7,7 @@ struct AppLookPreview: View {
     let fontScale: Double
     var followsTopic = true
 
+    @Environment(\.isSimplified) private var isSimplified
     private let topic = TopicColor.ocean
 
     var body: some View {
@@ -20,7 +21,7 @@ struct AppLookPreview: View {
         .padding(DS.Space.m)
         .frame(height: 232)
         .background(ColorFieldBackground(accent: appearance.accent, background: appearance.background,
-                                         topicTint: followsTopic ? topic.color : nil))
+                                         topicTint: followsTopic && !isSimplified ? topic.color : nil))
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).stroke(DS.Ink.hairline, lineWidth: 1))
         .allowsHitTesting(false)
@@ -32,19 +33,23 @@ struct AppLookPreview: View {
         HStack(spacing: 6) {
             ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.primary.opacity(0.16)).frame(width: 8, height: 8) }
             HStack(spacing: 4) {
-                TopicDot(color: topic.color, size: 6)
-                Text(L("Physiologie")).foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.system(size: 6, weight: .bold)).foregroundStyle(.tertiary)
+                if !isSimplified {
+                    TopicDot(color: topic.color, size: 6)
+                    Text(L("Physiologie")).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 6, weight: .bold)).foregroundStyle(.tertiary)
+                }
                 Text(L("Leber")).fontWeight(.semibold)
             }
             .padding(.leading, 84)
             Spacer()
-            HStack(spacing: 4) {
-                TopicDot(color: topic.color, size: 6)
-                Text(L("Physiologie")).fontWeight(.semibold)
+            if !isSimplified {
+                HStack(spacing: 4) {
+                    TopicDot(color: topic.color, size: 6)
+                    Text(L("Physiologie")).fontWeight(.semibold)
+                }
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Capsule().fill(topic.color.opacity(0.14)))
             }
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(topic.color.opacity(0.14)))
         }
         .font(.system(size: 10, design: .rounded))
         .lineLimit(1)
@@ -60,19 +65,23 @@ struct AppLookPreview: View {
             .foregroundStyle(DS.Ink.accent)
             .padding(.horizontal, 7).padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DS.Surface.selection))
-            HStack(spacing: 5) {
-                Image(systemName: "rectangle.on.rectangle.angled").font(.system(size: 9)).foregroundStyle(DS.Ink.accent)
-                Text(L("Lernen"))
-                Spacer(minLength: 0)
-                Text("12").fontWeight(.semibold).foregroundStyle(DS.Ink.accent)
-            }
-            .padding(.horizontal, 7)
-            ForEach([(TopicColor.ocean, L("Physiologie")), (.violet, L("Biochemie")), (.rose, L("Anatomie"))], id: \.1) { color, name in
-                HStack(spacing: 6) {
-                    TopicDot(color: color.color, size: 6)
-                    Text(name)
+            if isSimplified {
+                ForEach([L("Leber"), L("Glykolyse"), L("Osmose")], id: \.self) { Text($0).padding(.horizontal, 7) }
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: "rectangle.on.rectangle.angled").font(.system(size: 9)).foregroundStyle(DS.Ink.accent)
+                    Text(L("Lernen"))
+                    Spacer(minLength: 0)
+                    Text("12").fontWeight(.semibold).foregroundStyle(DS.Ink.accent)
                 }
                 .padding(.horizontal, 7)
+                ForEach([(TopicColor.ocean, L("Physiologie")), (.violet, L("Biochemie")), (.rose, L("Anatomie"))], id: \.1) { color, name in
+                    HStack(spacing: 6) {
+                        TopicDot(color: color.color, size: 6)
+                        Text(name)
+                    }
+                    .padding(.horizontal, 7)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -95,7 +104,7 @@ struct AppLookPreview: View {
                 .lineLimit(2)
                 .modifier(AnswerBubble())
             HStack(spacing: 6) {
-                Text(L("Lernen starten")).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                Text(isSimplified ? L("Weiter fragen") : L("Lernen starten")).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.white)
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DS.Accent.brandGradient))
                 Text(L("Ansehen")).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(DS.Ink.accent)

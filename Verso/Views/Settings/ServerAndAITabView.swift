@@ -1,8 +1,9 @@
 import SwiftUI
 
-// MARK: - EndpointsTabView
+// MARK: - Server & KI
 
-struct EndpointsTabView: View {
+/// Server, Arbeitsweise und Hilfsmodelle. Das Modell und sein Kontextfenster stehen nur am Profil.
+struct ServerAndAITabView: View {
     @ObservedObject var viewModel: ChatViewModel
 
     var body: some View {
@@ -115,21 +116,217 @@ struct EndpointsTabView: View {
                     }
                 }
             }
+
+            AnswerModeSection(viewModel: viewModel)
+            HelperModelsSection(viewModel: viewModel)
+
+            if let profile = viewModel.activeProfile {
+                GenerationSection(profile: viewModel.binding(for: profile))
+                if Self.offersLMStudio(profile) {
+                    LMStudioSection(profile: viewModel.binding(for: profile), cachedModels: viewModel.cachedModelsByProfile[profile.id] ?? [])
+                }
+            }
+            advanced
+        }
+        .task(id: viewModel.activeProfileID) {
+            guard let profile = viewModel.activeProfile, (viewModel.cachedModelsByProfile[profile.id] ?? []).isEmpty else { return }
+            _ = await viewModel.loadModelsForProfile(profile)
         }
     }
 
-    private var activeProfileBinding: Binding<UUID?> {
-        Binding(get: { viewModel.activeProfileID }, set: { viewModel.activeProfileID = $0 })
+    /// LM Studio lädt Modelle über seine eigene Schnittstelle nach, auch wenn es als OpenAI-kompatibel eingetragen ist.
+    static func offersLMStudio(_ profile: EndpointProfile) -> Bool {
+        profile.provider == .lmStudioNative || (profile.provider == .openAICompatible && EndpointProfile.looksLikeLoopback(profile.baseURL))
     }
 
-    private var fallbackProfileBinding: Binding<UUID?> {
-        Binding(get: { viewModel.fallbackProfileID }, set: { viewModel.fallbackProfileID = $0 })
+    private var advanced: some View {
+        SettingsDisclosureSection(
+            title: L("Erweitert (Modell & KI)"),
+            subtitle: L("Ältere Screenshots, Bildgröße und Chat-Titel")
+        ) {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                SettingsHeading(text: L("Multimodaler Bild-Verlauf"))
+                SettingsRow(
+                    title: L("Alle Screenshots im Chat erneut mitschicken"),
+                    subtitle: L("Standardmäßig wird nur der neueste Screenshot gesendet, um Prompt-Tokens zu sparen."),
+                    icon: "photo.stack",
+                    tint: DS.Accent.blue
+                ) {
+                    Toggle("", isOn: $viewModel.keepMultipleImagesInHistory)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .settingHelp(L("Aktivieren, um Rückfragen zu älteren Screenshots im selben Chat zu ermöglichen."))
+                }
+                SettingsHairline()
+                SettingsRow(title: L("Größe erzeugter Bilder fürs Modell"),
+                            subtitle: L("Längste Seite von Diagrammen, die das Modell zur Kontrolle ansieht. Kleiner spart Zeit und Tokens."),
+                            icon: "photo.badge.checkmark", tint: DS.Accent.blue) {
+                    TuningStepper(viewModel, \.modelImageSide, "modelImageSide", step: 100, unit: "px")
+                }
+                SettingsHairline()
+                SettingsRow(
+                    title: L("Chat-Titel nachschärfen"),
+                    subtitle: L("Aktualisiert Titel und Fachgebiet automatisch, sobald mehr Kontext vorliegt."),
+                    icon: "character.textbox",
+                    tint: DS.Accent.indigo,
+                    help: L("Nach wie vielen Nutzerfragen der Chat-Titel und das Fachgebiet anhand des bisherigen Dialogs präzisiert werden (2–10, Standard 3).")
+                ) {
+                    stepperBadge(L("nach \(viewModel.titleRefinementTurns) Fragen"), value: $viewModel.titleRefinementTurns, range: 2...10, step: 1)
+                }
+            }
+        }
     }
 
     private func addProfile() {
         let new = EndpointProfile(name: "Neues Profil", baseURL: "http://127.0.0.1:1234",
                                   model: "local-model", isRemote: false)
         viewModel.addProfile(new, makeActive: false)
+    }
+}
+
+// MARK: - Generierungs-Parameter und LM Studio
+
+private struct GenerationSection: View {
+    @Binding var profile: EndpointProfile
+
+    private var summary: String {
+        if profile.serverDefaultsOnly { return L("Nur Server-Standard für „\(profile.name)“") }
+        return profile.params == .empty ? L("Alles nach Server-Standard") : L("Eigene Werte für „\(profile.name)“")
+    }
+
+    var body: some View {
+        SettingsDisclosureSection(title: L("Generierungs-Parameter"), subtitle: summary) {
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                SettingsRow(title: L("Nur Server-Standard"),
+                            subtitle: L("Verso schickt an diesen Server keine eigenen Modellwerte, auch keine aus „Pro Modell“. Deine Werte bleiben gespeichert.")) {
+                    Toggle("", isOn: $profile.serverDefaultsOnly).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(L("Nur Server-Standard"))
+                }
+
+                VStack(alignment: .leading, spacing: DS.Space.m) {
+                    SettingsHairline()
+
+                    let temperature = profile.params.temperature
+                    labeledField(L("Temperature (Kreativität vs. Präzision)"), isModified: temperature != nil) {
+                        HStack(spacing: DS.Space.m) {
+                            Slider(
+                                value: Binding(
+                                    get: { profile.params.temperature ?? 1 },
+                                    set: { profile.params.temperature = $0 }
+                                ),
+                                in: 0...2,
+                                step: 0.05
+                            )
+                            .tint(temperature == nil ? Color.secondary.opacity(0.4) : DS.Accent.indigo)
+
+                            Text(temperature.map { String(format: "%.2f", $0) } ?? L("Server-Standard"))
+                                .uiFont(.caption, weight: .semibold, design: .monospaced)
+                                .foregroundStyle(temperature == nil ? Color.secondary : DS.Ink.text(DS.Accent.indigo))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(DS.Surface.control))
+                            if temperature != nil {
+                                Button { profile.params.temperature = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                    .buttonStyle(.plain)
+                                    .help(L("Zurück zum Server-Standard"))
+                                    .accessibilityLabel(L("Zurück zum Server-Standard"))
+                            }
+                        }
+                        .settingHelp(L("Bestimmt die Kreativität/Zufälligkeit.\n• Ideal für Code/Logik: 0.0–0.3\n• Ideal für Erklärungen: 0.6–0.8"))
+                    }
+
+                    SettingsHairline()
+
+                    // Sauberes 2-Spalten-Raster für alle numerischen Parameter (gleiche Breite & Höhe)
+                    AdaptiveColumns {
+                        optionalDoubleField("Top P", value: $profile.params.topP, placeholder: L("Server-Standard (z. B. 0.9)"))
+                        optionalIntField("Top K", value: $profile.params.topK, placeholder: L("Server-Standard (z. B. 40)"))
+                    }
+
+                    AdaptiveColumns {
+                        optionalIntField("Max Tokens", value: $profile.params.maxTokens, placeholder: L("Unbegrenzt / Auto"))
+                        optionalIntField("Seed", value: $profile.params.seed, placeholder: L("Zufällig"))
+                    }
+
+                    AdaptiveColumns {
+                        optionalDoubleField("Presence Penalty", value: $profile.params.presencePenalty, placeholder: L("Server-Standard"))
+                        optionalDoubleField("Frequency Penalty", value: $profile.params.frequencyPenalty, placeholder: L("Server-Standard"))
+                    }
+                }
+                .disabled(profile.serverDefaultsOnly)
+                .opacity(profile.serverDefaultsOnly ? 0.45 : 1)
+                if profile.params != .empty {
+                    Button(L("Zurücksetzen")) { profile.params = .empty }
+                        .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.amber))
+                }
+            }
+            .settingHelp(L("Diese Parameter steuern die Textgenerierung. Leer lassen nutzt den Server-Default."))
+        }
+    }
+
+    // MARK: - Optionale Zahlenfelder (leer = nil = Server-Default)
+
+    private func optionalDoubleField(_ label: String, value: Binding<Double?>, placeholder: String) -> some View {
+        labeledField(label, isModified: value.wrappedValue != nil) {
+            TextField(placeholder, text: Binding<String>(
+                get: { value.wrappedValue.map { String($0) } ?? "" },
+                set: { newVal in
+                    let trimmed = newVal.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                    value.wrappedValue = trimmed.isEmpty ? nil : Double(trimmed)
+                }
+            ))
+            .modifier(SettingsFieldStyle(monospaced: true))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func optionalIntField(_ label: String, value: Binding<Int?>, placeholder: String) -> some View {
+        labeledField(label, isModified: value.wrappedValue != nil) {
+            TextField(placeholder, text: Binding<String>(
+                get: { value.wrappedValue.map { String($0) } ?? "" },
+                set: { newVal in
+                    let trimmed = newVal.trimmingCharacters(in: .whitespaces)
+                    value.wrappedValue = trimmed.isEmpty ? nil : Int(trimmed)
+                }
+            ))
+            .modifier(SettingsFieldStyle(monospaced: true))
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct LMStudioSection: View {
+    @Binding var profile: EndpointProfile
+    let cachedModels: [(id: String, contextWindow: Int?)]
+
+    var body: some View {
+        SettingsDisclosureSection(title: L("LM Studio Auto-Load / Unload"), subtitle: L("Modelle über LM Studio laden und wieder freigeben")) {
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                Text(L("Lädt Modelle bei Bedarf automatisch über die LM Studio API nach. Das Haupt-Modell bleibt aktiv im Speicher; ein separates Hintergrund-Modell wird nach 3 Sekunden Leerlauf wieder entladen."))
+                    .uiFont(.caption)
+                    .foregroundStyle(.secondary)
+
+                labeledField(L("LM Studio Modell-ID (Haupt-Modell)")) {
+                    ModelNameField(
+                        text: $profile.lmStudioModelId,
+                        placeholder: L("Leer = Modellname oben verwenden"),
+                        models: cachedModels,
+                        emptyOptionLabel: L("Automatisch (Modellname oben)")
+                    )
+                }
+
+                if !profile.backgroundJobModel.isEmpty {
+                    labeledField(L("LM Studio Modell-ID (Hintergrund-Modell)")) {
+                        ModelNameField(
+                            text: $profile.backgroundJobModelLMStudioId,
+                            placeholder: L("Leer = Hintergrund-Modellname oben"),
+                            models: cachedModels,
+                            emptyOptionLabel: L("Automatisch (Hintergrund-Modellname)")
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -156,87 +353,28 @@ private struct ProfileEditorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
 
-            // 1. Kopfzeile: einheitliche linke Ausrichtung (feste 22-pt-Statusspalte für alle Profile)
-            HStack(spacing: DS.Space.s) {
-                Button(action: onSelectActive) {
-                    Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
-                        .uiFont(size: 15, weight: .semibold)
-                        .foregroundStyle(isActive ? DS.Accent.emerald : .secondary.opacity(0.55))
-                        .frame(width: 22, height: 22)
+            // 1. Kopfzeile: voll, nur Symbole oder zwei Zeilen, je nach Platz. Nichts bricht mitten im Wort um.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DS.Space.s) {
+                    identity(minNameWidth: 90)
+                    Spacer(minLength: DS.Space.s)
+                    actions(isCompact: false)
                 }
-                .buttonStyle(.plain)
-                .help(isActive ? L("Aktives Profil") : L("Als aktives Profil auswählen"))
-
-                TextField(L("Profilname"), text: $profile.name)
-                    .textFieldStyle(.plain)
-                    .uiFont(.subheadline, weight: .semibold, design: .rounded)
-                    .foregroundStyle(DS.Ink.primary)
-
-                if isActive {
-                    Text(L("AKTIV"))
-                        .uiFont(size: 9.5, weight: .bold, design: .rounded)
-                        .foregroundStyle(DS.Accent.emerald)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(DS.Accent.emerald.opacity(0.14)))
+                HStack(spacing: DS.Space.s) {
+                    identity(minNameWidth: 80)
+                    Spacer(minLength: DS.Space.s)
+                    actions(isCompact: true)
                 }
-
-                Spacer(minLength: DS.Space.s)
-
-                Toggle(L("Remote"), isOn: $profile.isRemote)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .uiFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    showPresets.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .uiFont(size: 10, weight: .semibold)
-                        Text(L("Vorlagen"))
-                    }
-                }
-                .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.indigo))
-                .popover(isPresented: $showPresets, arrowEdge: .bottom) {
-                    PresetsPopover(profile: $profile)
-                }
-
-                // Ping-Button (lädt bei Erfolg automatisch die Modell-Liste für das Dropdown!)
-                Button(action: ping) {
-                    HStack(spacing: 5) {
-                        if isPinging {
-                            ProgressView().controlSize(.mini).scaleEffect(0.75)
-                        } else {
-                            Circle()
-                                .fill(pingStatusColor)
-                                .frame(width: 6, height: 6)
-                        }
-                        Text(pingStatus ?? L("Ping"))
-                    }
-                }
-                .buttonStyle(SoftActionButtonStyle(tint: pingButtonTint))
-                .disabled(isPinging)
-                .help(L("Verbindung prüfen und verfügbare Modelle vom Server laden"))
-
-                if canDelete {
-                    Button(action: onDelete) {
-                        Image(systemName: "trash")
-                            .uiFont(size: 12, weight: .medium)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DS.Surface.control))
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("Profil löschen"))
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    HStack(spacing: DS.Space.s) { identity(minNameWidth: 60); Spacer(minLength: 0) }
+                    HStack(spacing: DS.Space.s) { actions(isCompact: true); Spacer(minLength: 0) }
                 }
             }
 
             SettingsHairline()
 
-            // 2. Zeile: Anbieter & API-Key (exakt gleiche Höhe durch labeledField auf beiden Spalten)
-            HStack(alignment: .top, spacing: DS.Space.m) {
+            // 2. Zeile: Anbieter & API-Key
+            AdaptiveColumns(breakpoint: 500) {
                 labeledField(L("Anbieter / Protokoll")) {
                     HStack(spacing: 6) {
                         SoftDropdownMenu(
@@ -295,9 +433,9 @@ private struct ProfileEditorRow: View {
                 .frame(maxWidth: .infinity)
             }
 
-            // 3. Zeile: Server-URL & Kontextfenster (beide mit Spalten-Label auf exakt gleicher Höhe!)
+            // 3. Zeile: Server-URL & Kontextfenster
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top, spacing: DS.Space.m) {
+                AdaptiveColumns(trailingWidth: 140) {
                     labeledField(L("Server-URL")) {
                         TextField(profile.provider.defaultBaseURL, text: $profile.baseURL)
                             .modifier(SettingsFieldStyle(monospaced: true))
@@ -308,9 +446,8 @@ private struct ProfileEditorRow: View {
                     labeledField(L("Kontext (Tokens)")) {
                         TextField(L("Auto"), value: $profile.contextSizeOverride, format: .number)
                             .modifier(SettingsFieldStyle(monospaced: true))
-                            .settingHelp(L("Kontextgröße (Tokens).\n• Ideal: Leer lassen (Auto)\n• Lokale Modelle: Häufig 8192–32768"))
+                            .settingHelp(L("Kontextgröße (Tokens).\n• Ideal: Leer lassen (Auto)\n• Lokale Modelle: Häufig 8192–32768\n• Ollama: Ohne Angabe fordert Verso 16384 an, weil Ollama lange Anfragen sonst still kürzt."))
                     }
-                    .frame(width: 140)
                 }
 
                 if let url = EndpointManager.chatCompletionsURL(for: profile) {
@@ -324,7 +461,7 @@ private struct ProfileEditorRow: View {
 
             // 4. Zeile: Modell-Auswahl (mit Pfeil-Dropdown direkt im selben Feld nach Ping / Abruf!)
             labeledField(L("Modell")) {
-                HStack(spacing: DS.Space.s) {
+                AdaptiveColumns(breakpoint: 300, trailingWidth: 104, alignment: .center) {
                     // Kombiniertes Modell-Eingabefeld + Ausklapp-Menü auf exakt gleicher Höhe
                     HStack(spacing: 6) {
                         Image(systemName: "cpu")
@@ -350,7 +487,7 @@ private struct ProfileEditorRow: View {
                                                     Image(systemName: "checkmark")
                                                 }
                                                 if let cw = m.contextWindow {
-                                                    Text(L("\(m.id)  (\(cw / 1024)k ctx)"))
+                                                    Text(L("\(m.id) (\(cw / 1024)k ctx)"))
                                                 } else {
                                                     Text(m.id)
                                                 }
@@ -402,20 +539,19 @@ private struct ProfileEditorRow: View {
                 }
             }
 
-            // 5. Zeile: Timeout. Denken an/aus und Budget gehören zum Modell (Einstellungen → Modelle).
-            HStack(alignment: .top, spacing: DS.Space.m) {
+            // 5. Zeile: Timeout. Denken an/aus und Budget gehören zum Modell (Einstellungen → Pro Modell).
+            AdaptiveColumns(trailingWidth: 140) {
                 Text(L("Denken, Denkstärke und Preserve Thinking stellst du unter „Pro Modell“ ein."))
                     .uiFont(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 20)
 
                 labeledField(L("Timeout (Sek.)")) {
                     TextField(profile.isRemote ? "300" : "180", value: $profile.requestTimeout, format: .number)
                         .modifier(SettingsFieldStyle(monospaced: true))
                         .settingHelp(L("Sekunden ohne neue Daten, bevor eine Anfrage abbricht. Leer = Standard (lokal 180 s, remote 300 s)."))
                 }
-                .frame(width: 140)
             }
 
             if let err = modelLoadError {
@@ -440,6 +576,111 @@ private struct ProfileEditorRow: View {
             RoundedRectangle(cornerRadius: DS.Radius.medium, style: .continuous)
                 .fill(isActive ? DS.Accent.indigo.opacity(0.05) : DS.Surface.control.opacity(0.45))
         )
+    }
+
+    // MARK: Kopfzeile
+
+    @ViewBuilder
+    private func identity(minNameWidth: CGFloat) -> some View {
+        Button(action: onSelectActive) {
+            Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                .uiFont(size: 15, weight: .semibold)
+                .foregroundStyle(isActive ? DS.Accent.emerald : .secondary.opacity(0.55))
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+        .help(isActive ? L("Aktives Profil") : L("Als aktives Profil auswählen"))
+        .accessibilityLabel(isActive ? L("Aktives Profil") : L("Als aktives Profil auswählen"))
+
+        TextField(L("Profilname"), text: $profile.name)
+            .textFieldStyle(.plain)
+            .uiFont(.subheadline, weight: .semibold, design: .rounded)
+            .foregroundStyle(DS.Ink.primary)
+            .frame(minWidth: minNameWidth)
+
+        if isActive {
+            Text(L("AKTIV"))
+                .uiFont(size: 9.5, weight: .bold, design: .rounded)
+                .foregroundStyle(DS.Accent.emerald)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(DS.Accent.emerald.opacity(0.14)))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    /// Schmal nur Symbole; was sie tun, steht im Tooltip.
+    @ViewBuilder
+    private func actions(isCompact: Bool) -> some View {
+        Group {
+            if isCompact {
+                Button { profile.isRemote.toggle() } label: { Image(systemName: profile.isRemote ? "globe" : "laptopcomputer").frame(width: 16) }
+                    .buttonStyle(SoftActionButtonStyle(tint: profile.isRemote ? DS.Accent.blue : .secondary))
+                    .help(profile.isRemote ? L("Remote-Server: längeres Warten, bis die Anfrage abbricht") : L("Server auf diesem Mac oder im selben Netz"))
+                    .accessibilityLabel(L("Remote"))
+                    .accessibilityAddTraits(profile.isRemote ? .isSelected : [])
+            } else {
+                Toggle(L("Remote"), isOn: $profile.isRemote)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .uiFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Button {
+                showPresets.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles")
+                        .uiFont(size: 10, weight: .semibold)
+                    if !isCompact { Text(L("Vorlagen")) }
+                }
+            }
+            .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.indigo))
+            .help(L("Vorlagen"))
+            .accessibilityLabel(L("Vorlagen"))
+            .popover(isPresented: $showPresets, arrowEdge: .bottom) {
+                PresetsPopover(profile: $profile)
+            }
+
+            // Lädt bei Erfolg gleich die Modell-Liste für das Ausklappmenü.
+            Button(action: ping) {
+                HStack(spacing: 5) {
+                    if isPinging {
+                        ProgressView().controlSize(.mini).scaleEffect(0.75)
+                    } else {
+                        Circle()
+                            .fill(pingStatusColor)
+                            .frame(width: 6, height: 6)
+                    }
+                    if isCompact {
+                        Image(systemName: "antenna.radiowaves.left.and.right").uiFont(size: 10, weight: .semibold)
+                    } else {
+                        Text(pingStatus ?? L("Ping"))
+                    }
+                }
+            }
+            .buttonStyle(SoftActionButtonStyle(tint: pingButtonTint))
+            .disabled(isPinging)
+            .help(L("Verbindung prüfen und verfügbare Modelle vom Server laden"))
+            .accessibilityLabel(L("Verbindung prüfen"))
+
+            if canDelete {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .uiFont(size: 12, weight: .medium)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DS.Surface.control))
+                }
+                .buttonStyle(.plain)
+                .help(L("Profil löschen"))
+                .accessibilityLabel(L("Profil löschen"))
+            }
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var pingStatusColor: Color {

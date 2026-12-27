@@ -11,14 +11,15 @@ from wrap import scan_literal
 from extract import key_of
 
 TABS = {
-    'EndpointsTabView': 'endpoints', 'ModelTabView': 'model', 'ModelsTabView': 'models',
-    'LearningModeTabView': 'learning', 'SearchTabView': 'search', 'ToolsTabView': 'tools',
-    'HotkeysTabView': 'hotkeys', 'AdvancedTabView': 'advanced', 'StorageLocationsSection': 'data', 'WorkspaceStorageSection': 'data', 'DataSettingsView': 'data', 'AnswerModeSection': 'model', 'HelperModelsSection': 'model',
-    'AppearanceTabView': 'appearance', 'FeaturesTabView': 'features', 'MCPServersView': 'mcp', 'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription', 'OverlaySettingsView': 'overlay',
+    'AppearanceTabView': 'appearance', 'HotkeysTabView': 'hotkeys',
+    'ServerAndAITabView': 'serverandai', 'AnswerModeSection': 'serverandai', 'HelperModelsSection': 'serverandai',
+    'ModelsTabView': 'models',
+    'SpeechSettingsViews': 'readaloud', 'VoiceGalleryView': 'readaloud', 'TranscriptionSettingsView': 'transcription',
+    'LearningModeTabView': 'learning', 'SearchTabView': 'search',
+    'ToolsAndMCPTabView': 'toolsandmcp', 'MCPServersView': 'toolsandmcp',
+    'OverlaySettingsView': 'overlay', 'EnergyTabView': 'energy',
+    'AdvancedAndDataTabView': 'advancedanddata', 'StorageLocationsSection': 'advancedanddata', 'WorkspaceStorageSection': 'advancedanddata',
 }
-
-# Eigene Ansichten innerhalb eines aufklappbaren Abschnitts
-INSIDE = {'HelperModelsSection': 'Hilfsmodelle (optional)'}
 
 def block_end(s, start):
     """Ende des Blocks, der mit dem ersten '{' ab start beginnt."""
@@ -54,8 +55,8 @@ for name, tab in TABS.items():
         if title: sections.append((m.start(), block_end(s, m.end()), title))
     def section_of(pos):
         inner = [t for (a, b, t) in sections if a < pos < b]
-        return inner[-1] if inner else INSIDE.get(name)
-    for m in re.finditer(r'\b(SettingsRow\(\s*title:|settingsSection\(icon:\s*"[^"]*",\s*title:|labeledField\(|HelperHeading\(text:|SettingsDisclosureSection\(\s*title:)', s):
+        return inner[-1] if inner else None
+    for m in re.finditer(r'\b(SettingsRow\(\s*title:|settingsSection\(icon:\s*"[^"]*",\s*title:|labeledField\(|SettingsHeading\(text:|SettingsDisclosureSection\(\s*title:|stepper\(|domainField\(|toggle\(|workers\()', s):
         title = literal_after(s, m.end())
         if not title or '%@' in title or title == 'Server': continue
         subtitle = None
@@ -64,6 +65,9 @@ for name, tab in TABS.items():
         sm = re.search(r'^\s*L\("(?:[^"\\]|\\.)*"\)\s*,\s*subtitle:', rest)
         if sm:
             subtitle = literal_after(s, m.end() + sm.end())
+        elif m.group(1) in ('toggle(', 'workers('):
+            second = re.search(r'^\s*L\("(?:[^"\\]|\\.)*"\)\s*,', rest)
+            if second: subtitle = literal_after(s, m.end() + second.end())
         kind = 'section' if m.group(1).startswith(('settingsSection', 'SettingsDisclosure')) else 'row'
         entries.append((tab, kind, title, subtitle or '', section_of(m.start()) if kind == 'row' else None))
 

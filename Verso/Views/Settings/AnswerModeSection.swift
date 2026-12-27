@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Einstellungen → Modelle → Modell & KI → „Arbeitsweise“.
+/// Einstellungen → Server & KI → „Arbeitsweise“.
 struct AnswerModeSection: View {
     @ObservedObject var viewModel: ChatViewModel
     @State private var isChecking = false
@@ -10,10 +10,8 @@ struct AnswerModeSection: View {
     var body: some View {
         settingsSection(icon: "wand.and.sparkles", title: L("Arbeitsweise"), tint: DS.Accent.indigo) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
-                PillPicker(options: AnswerMode.allCases, selection: $viewModel.defaultAnswerMode, label: \.title, symbol: \.symbol)
+                FlowModeStrip(options: AnswerMode.allCases, selection: $viewModel.defaultAnswerMode, label: \.title, symbol: { $0.symbol }, explanation: \.explanation)
                     .accessibilityLabel(L("Arbeitsweise"))
-                Text(viewModel.defaultAnswerMode.explanation)
-                    .uiFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SettingsHairline()
                 let mode = viewModel.defaultAnswerMode
                 SettingsRow(title: L("Denken bei „\(mode.title)“"),
@@ -21,6 +19,7 @@ struct AnswerModeSection: View {
                     Toggle("", isOn: Binding(get: { !viewModel.modesWithoutThinking.contains(mode) }, set: { viewModel.setThinking($0, for: mode) }))
                         .toggleStyle(.switch).labelsHidden().accessibilityLabel(L("Denken bei „\(mode.title)“"))
                 }
+                SettingsHairline()
                 SettingsRow(title: L("Denken bei „Text erklären“"),
                             subtitle: L("Aus: Die Erklärung zu markiertem Text erscheint sofort. „Wie Modell“ nimmt die Einstellung des Modells.")) {
                     PillPicker(options: [ThinkingMode.serverDefault, .on, .off], selection: $viewModel.explainThinking,
@@ -34,14 +33,14 @@ struct AnswerModeSection: View {
                             .uiFont(.caption).foregroundStyle(.secondary)
                     }
                     SettingsHairline()
-                    HStack(alignment: .top, spacing: DS.Space.m) {
+                    SettingsRowLayout(minLabelWidth: 200) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(L("Modell prüfen")).uiFont(size: 13, weight: .medium, design: .rounded)
                             Text(result?.summary ?? failure ?? L("Drei kurze Anfragen zeigen, ob „\(profile.model)“ mit Werkzeugen umgehen kann. Umgestellt wird nichts von selbst."))
                                 .uiFont(.caption).foregroundStyle(failure == nil ? Color.secondary : DS.Accent.rose)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer()
+                        HStack(spacing: DS.Space.s) {
                         if let result, result.recommendation != viewModel.answerMode(for: profile) {
                             Button(L("Für dieses Modell übernehmen")) { viewModel.setAnswerMode(result.recommendation, forModel: profile.model) }
                                 .buttonStyle(SoftActionButtonStyle(prominent: true))
@@ -54,6 +53,7 @@ struct AnswerModeSection: View {
                         }
                         .buttonStyle(SoftActionButtonStyle())
                         .disabled(isChecking || viewModel.isStreaming)
+                        }
                     }
                 }
             }

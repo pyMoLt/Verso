@@ -250,6 +250,11 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
     @Published var tuning = Tuning() { didSet { Tuning.current = tuning } }
     @Published var overlaySettings = OverlaySettings()
     @Published var overlayEnabled = true
+    /// Vollständige oder schlichte Oberfläche (Darstellung).
+    @Published var interfaceMode: InterfaceMode = .full { didSet { if interfaceMode != oldValue { interfaceModeChanged() } } }
+    @Published var simplifiedChatMode: SimplifiedChatMode = .save { didSet { if simplifiedChatMode != oldValue { simplifiedChatModeChanged() } } }
+    /// Energiemodus der Hilfsmodelle (Einstellungen → Leistung & Energie).
+    @Published var energy = EnergySettings() { didSet { PowerManager.shared.settings = energy } }
     /// Die laufende Frage kommt aus dem Overlay und soll ohne Denken beantwortet werden.
     var asksWithoutThinking = false
     /// Best-effort "Thinking" für Hintergrund-Jobs deaktivieren (siehe sendInvisiblePrompt) –
@@ -402,6 +407,8 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
     @Published var modesWithoutThinking: [AnswerMode] = []
     /// Server der Hintergrundaufgaben; `nil` = derselbe wie beim Hauptmodell.
     @Published var backgroundProfileID: UUID?
+    @Published var backgroundModelSource: BackgroundModelSource = .sameEndpoint
+    @Published var localBackgroundModelID: LocalBackgroundModelID?
     /// Denken bei „Text erklären“; `.serverDefault` = wie beim Modell eingestellt.
     @Published var explainThinking: ThinkingMode = .off
     var rejectedParametersObserver: NSObjectProtocol?
@@ -494,6 +501,7 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
         autoArchiveOldSessions()
         autoArchiveTopics()
         tidyWorkspacesInBackground()
+        if createsTemporaryChats { createNewChat() }
         applyAppTheme()
         // @Published feuert in willSet: den neuen Wert direkt übergeben, sonst wirkt der Wechsel
         // erst beim zweiten Klick (applyAppTheme würde noch den alten Wert lesen).
@@ -635,6 +643,11 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             changedSignal($defaultAnswerMode),
             changedSignal($modesWithoutThinking),
             changedSignal($backgroundProfileID),
+            changedSignal($backgroundModelSource),
+            changedSignal($localBackgroundModelID),
+            changedSignal($energy),
+            changedSignal($interfaceMode),
+            changedSignal($simplifiedChatMode),
             changedSignal($explainThinking),
             changedSignal($workspaceUnusedDays),
             changedSignal($pythonPlotDpi),
@@ -695,7 +708,9 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            for session in self.sessions { SessionStore.shared.save(session) }
+            for session in self.sessions {
+                if session.isTemporary { self.eraseFiles(of: session) } else { SessionStore.shared.save(session) }
+            }
             SettingsStore.shared.save(self.currentPersistedSettings())
             // Gehaltenes LM-Studio-Hauptmodell best-effort freigeben, damit es nicht nach dem
             // App-Ende weiter geladen bleibt. (Best-effort, da der Prozess kurz danach endet –
@@ -711,6 +726,7 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
 
     /// Pinnt/löst einen aktiven Chat – gepinnte Chats sortieren in der Sidebar immer nach oben.
     func togglePin(id: UUID) {
+        keepTemporaryChat(id: id)   // Anpinnen heißt behalten, wie beim Archivieren.
         guard let idx = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions[idx].isPinned = !(sessions[idx].isPinned ?? false)
         SessionStore.shared.save(sessions[idx])
@@ -718,7 +734,8 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
 
     func archiveSession(id: UUID) {
         guard let idx = sessions.firstIndex(where: { $0.id == id }) else { return }
-        let session = sessions.remove(at: idx)
+        var session = sessions.remove(at: idx)
+        session.isTemporary = false   // Archivieren heißt behalten.
         archivedSessions.insert(session, at: 0)
         SessionStore.shared.archive(session)
         retireWorkspace(id)
@@ -859,7 +876,7 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
     func startEmptyChat(topicId: UUID?) {
         let planned = Set(topics.flatMap { $0.plan?.steps ?? [] }.compactMap(\.linkedSessionId))
         if let index = sessions.firstIndex(where: {
-            $0.messages.isEmpty && $0.topicId == topicId && $0.title == "Neuer Chat" && $0.kind == nil
+            $0.messages.isEmpty && $0.topicId == topicId && $0.title == "Neuer Chat" && $0.kind == nil && $0.isTemporary == createsTemporaryChats
                 && $0.isPinned != true && ($0.flashcardSets ?? []).isEmpty && !planned.contains($0.id)
         }) {
             var reused = sessions.remove(at: index)
@@ -870,17 +887,21 @@ class ChatViewModel: ObservableObject, @unchecked Sendable {
             reused.subjectSetByUser = nil
             sessions.insert(reused, at: 0)
             activeSessionId = reused.id
+            if isSimplified { discardTemporaryChats { $0.id != reused.id } }
             return
         }
-        let s = ChatSession(title: "Neuer Chat")
+        let s = newEmptyChat()
         sessions.insert(s, at: 0)
         activeSessionId = s.id
+        // In der schlichten Oberfläche löst ein neuer Chat den temporären ab.
+        if isSimplified { discardTemporaryChats { $0.id != s.id } }
     }
 
     /// Verschiebt eine aktive Session in den Papierkorb. Ohne Rückfrage, weil sie sich von dort
     /// wiederherstellen lässt.
     func trashSession(id: UUID) {
         guard let idx = sessions.firstIndex(where: { $0.id == id }) else { return }
+        if sessions[idx].isTemporary { return discardTemporaryChats { $0.id == id } }
         let session = sessions.remove(at: idx)
         trashedSessions.insert(session, at: 0)
         SessionStore.shared.trash(session, wasArchived: false)

@@ -403,11 +403,25 @@ extension ReadAloudPreparer {
     }
 
     /// Reihenfolge der Erzeugung: Startsatz und die nächsten, dann die davor (für „10 Sekunden zurück“), dann der Rest.
-    static func order(from start: Int, count: Int) -> [Int] {
+    nonisolated static func order(from start: Int, count: Int) -> [Int] {
         guard count > 0 else { return [] }
         let near = (start..<min(count, start + 4)), before = (max(0, start - 2)..<start).reversed()
         let after = min(count, start + 4)..<count, rest = (0..<max(0, start - 2))
         return Array(near) + Array(before) + Array(after) + Array(rest)
+    }
+}
+
+/// Welcher Satz als Nächstes erzeugt wird.
+nonisolated enum ReadAloudWindow {
+    /// `ahead`: so viele Sätze nach dem laufenden sind höchstens fertig (`nil` = alle). `isDone`: schon erzeugt,
+    /// in Arbeit oder übersprungen. Ohne Ergebnis ist gerade nichts zu tun.
+    static func next(start: Int, current: Int, count: Int, ahead: Int?, isDone: (Int) -> Bool) -> Int? {
+        guard let ahead else { return ReadAloudPreparer.order(from: start, count: count).first { !isDone($0) } }
+        guard current < count else { return nil }
+        let first = max(0, current)
+        if let missing = (first...min(count - 1, first + ahead)).first(where: { !isDone($0) }) { return missing }
+        // Zwei Sätze vor der Startstelle, damit „10 Sekunden zurück“ nicht wartet.
+        return (max(0, start - 2)..<max(0, min(start, count))).reversed().first { !isDone($0) }
     }
 }
 

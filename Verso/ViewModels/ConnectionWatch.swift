@@ -110,7 +110,7 @@ final class ConnectionWatch: ObservableObject {
                         return ConnectionIssue(id: "endpoint-\(profile.id.uuidString)",
                                                title: L("\(role) „\(profile.name)“ antwortet nicht"),
                                                detail: diagnosis.message,
-                                               settingsTab: "Endpoints")
+                                               settingsTab: "ServerAndAI")
                     }
                 }
             }

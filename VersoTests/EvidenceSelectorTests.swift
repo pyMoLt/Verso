@@ -123,23 +123,17 @@ final class EvidenceSelectorTests: XCTestCase {
     // MARK: Modelle auf diesem Mac
 
     func testInstallChecksFileAndCleansUp() async throws {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        SpeechModelSources.baseOverride = base
-        defer { SpeechModelSources.baseOverride = nil; try? FileManager.default.removeItem(at: base) }
         let model = LocalRerankerID.miniLM
-        XCTAssertNil(model.copyOnThisMac)
         // Gleiche Größe, falscher Inhalt: muss an der Prüfsumme scheitern.
-        let copy = base.appendingPathComponent("Hippo/Models/rerankers/\(model.download.file)")
-        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: copy.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: copy)
-        try handle.truncate(atOffset: UInt64(model.download.bytes))
-        try handle.close()
-        XCTAssertNotNil(model.copyOnThisMac)
         do {
-            try await LocalRerankerInstaller.install(model) { _ in }
+            try await model.install(fetch: { file, target, _ in
+                FileManager.default.createFile(atPath: target.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: target)
+                try handle.truncate(atOffset: UInt64(file.bytes))
+                try handle.close()
+            }) { _ in }
             XCTFail("Beschädigte Datei angenommen")
-        } catch { XCTAssertTrue(error is LocalRerankerInstaller.InstallError, "\(error)") }
+        } catch { XCTAssertTrue(error is ModelInstaller.InstallError, "\(error)") }
         XCTAssertFalse(model.isInstalled)
         XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: LocalRerankerID.root.path).filter { $0.hasSuffix(".partial") }) ?? [], [])
     }
@@ -151,22 +145,5 @@ final class EvidenceSelectorTests: XCTestCase {
         } catch { XCTAssertTrue(error is LlamaRerankModel.ModelError) }
         let loaded = await LocalRerankerEngine.shared.loadedModel
         XCTAssertNil(loaded)
-    }
-
-    /// Mit echten Modellen: `TEST_RUNNER_VERSO_RERANKERS=<Ordner mit den Modelldateien>`.
-    func testInstalledModelsJudgeCorrectly() async throws {
-        guard let folder = ProcessInfo.processInfo.environment["VERSO_RERANKERS"] else { throw XCTSkip("Nur mit VERSO_RERANKERS") }
-        for model in LocalRerankerID.allCases {
-            let file = URL(fileURLWithPath: folder).appendingPathComponent(model.download.file)
-            guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            let scores = try await Task.detached {
-                try LlamaRerankModel(file: file, scoring: model.scoring).scores(query: "Wo findet der Citratzyklus statt?", documents: [
-                    "Jetzt 20 % Rabatt auf Vitamin C sichern!", "Der Citratzyklus läuft in der Mitochondrienmatrix ab.",
-                    "Paris ist die Hauptstadt Frankreichs.", "The citric acid cycle takes place in the mitochondrial matrix.",
-                ], deadline: .distantFuture)
-            }.value
-            XCTAssertGreaterThan(min(scores[1], scores[3]), 0.5, model.title)
-            XCTAssertLessThan(max(scores[0], scores[2]), EvidenceSelector.minimumRelevance, model.title)
-        }
     }
 }

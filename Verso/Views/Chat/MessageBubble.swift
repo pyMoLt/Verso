@@ -37,6 +37,7 @@ struct MessageBubble: View, Equatable {
     var canRegenerate = false
     /// Funktionen → Vorlesen: Knopf und Markierung nur, wenn an.
     var readAloudEnabled = false
+    @Environment(\.isSimplified) private var isSimplified
     var onRegenerate: (() -> Void)? = nil
     /// Optional: Callback für "Andere Erklärung"-Button (nur Assistent-Nachrichten)
     var onExplainDifferently: (() -> Void)? = nil
@@ -223,7 +224,7 @@ struct MessageBubble: View, Equatable {
                 if let card = message.quizCard {
                     QuizCardView(card: card, onAnswer: { optionIndex, freeText in
                         chatViewModel.answerQuizCard(messageId: message.id, optionIndex: optionIndex, freeText: freeText)
-                    }, onRemember: { chatViewModel.rememberQuizCard(messageId: message.id) })
+                    }, onRemember: isSimplified ? nil : { chatViewModel.rememberQuizCard(messageId: message.id) })
                 }
 
                 // Tool Calls
@@ -247,7 +248,7 @@ struct MessageBubble: View, Equatable {
                     // Allererste Phase: noch kein Thinking-Eintrag da, nur Leerzeichen oder nichts
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text(L("Denkt nach..."))
+                        Text(L("Denkt nach …"))
                             .uiFont(.caption).foregroundStyle(.secondary).italic()
                     }
                 }
@@ -293,7 +294,7 @@ struct MessageBubble: View, Equatable {
                     // Hat Thinking, Content kommt aber noch
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text(L("Formuliert Antwort...")).uiFont(.caption).foregroundStyle(.secondary).italic()
+                        Text(L("Formuliert Antwort …")).uiFont(.caption).foregroundStyle(.secondary).italic()
                     }
                 }
 
@@ -462,7 +463,7 @@ struct MessageBubble: View, Equatable {
             }
 
             // ── Als Karte merken ─────────────────────────────────────
-            if !embeddedQuizOnly {
+            if !embeddedQuizOnly, !isSimplified {
                 MessageActionDivider()
                 MessageActionItem(
                     icon: "rectangle.on.rectangle.angled",
@@ -509,7 +510,7 @@ struct MessageBubble: View, Equatable {
                 Button(L("Verifizieren"), systemImage: "checkmark.seal", action: verify)
             }
             Divider()
-            if chatViewModel.activeSession?.kind != .explainBack, !ChatViewModel.planCandidates(in: message.content).isEmpty {
+            if !isSimplified, chatViewModel.activeSession?.kind != .explainBack, !ChatViewModel.planCandidates(in: message.content).isEmpty {
                 Button(L("Als Lernplan übernehmen"), systemImage: "checklist") { chatViewModel.pinMessageAsPlan(messageId: message.id) }
             }
             if let branch = onBranch {
@@ -529,9 +530,9 @@ struct MessageBubble: View, Equatable {
     /// Sichtbare Vorschläge unter der Antwort: nur, wenn sie zu genau dieser Antwort passen.
     @ViewBuilder
     private var suggestionChips: some View {
-        let suggestsPlan = chatViewModel.suggestsPlan(for: message)
-        let hasGaps = !(message.explainFeedback?.gaps.isEmpty ?? true)
-        let followUps = chatViewModel.guidedFollowUps(for: message)
+        let suggestsPlan = !isSimplified && chatViewModel.suggestsPlan(for: message)
+        let hasGaps = !isSimplified && !(message.explainFeedback?.gaps.isEmpty ?? true)
+        let followUps = chatViewModel.guidedFollowUps(for: message).filter { !isSimplified || $0 != .quiz }
         if suggestsPlan || hasGaps || message.stopNote != nil || !followUps.isEmpty {
             Group {
                 if let note = message.stopNote {
@@ -624,7 +625,7 @@ struct MessageBubble: View, Equatable {
                      onRepairDiagram: { source, error in
                          chatViewModel.repairDiagram(messageId: message.id, source: source, error: error)
                      },
-                     selectionActions: isStreaming ? [] : SelectionAction.allCases.filter { $0 != .read || (readAloudEnabled && readAloud) },
+                     selectionActions: isStreaming ? [] : SelectionAction.allCases.filter { ($0 != .read || (readAloudEnabled && readAloud)) && ($0 != .card || !isSimplified) },
                      onSelectionAction: { handleSelection($0, $1, key: key) })
             // Direkt an der markierten Stelle, auch in langen Antworten.
             .popover(item: Binding(get: { selectedExplanation?.key == key ? selectedExplanation : nil }, set: { selectedExplanation = $0 }),

@@ -28,6 +28,14 @@ nonisolated enum Loc {
     /// Für Datums- und Zeitangaben: Sprache der App, nicht die des Systems.
     static var locale: Locale { Locale(identifier: current == .english ? "en_US" : "de_DE") }
 
+    /// Ganze Zahl mit Tausendertrennung in der Schreibweise der App-Sprache.
+    static func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
+
+    /// Prozent aus 0…100: „90 %“ auf Deutsch, „90%“ auf Englisch.
+    static func percent(_ value: Int) -> String {
+        (Double(value) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
+
     /// Letzte Zeile der Modell-Anweisungen bei englischer Oberfläche. Die Anweisungen selbst sind deutsch;
     /// ohne diese Zeile antworten Modelle auch auf englische Fragen oft deutsch.
     static var answerRule: String {

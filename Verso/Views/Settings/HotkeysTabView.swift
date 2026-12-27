@@ -28,12 +28,21 @@ struct HotkeysTabView: View {
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 4)
 
-                    ForEach(Array(HotkeyAction.allCases.enumerated()), id: \.element.id) { idx, action in
-                        if idx > 0 { SettingsHairline() }
-                        HotkeyRow(action: action, viewModel: viewModel)
-                    }
+                    rows(Self.essential)
                 }
             }
+            SettingsDisclosureSection(title: L("Weitere Kurzbefehle"), subtitle: L("Fenster, Zwischenablage, Vorlesen und Overlay")) {
+                VStack(alignment: .leading, spacing: DS.Space.s) { rows(HotkeyAction.allCases.filter { !Self.essential.contains($0) }) }
+            }
+        }
+    }
+
+    static let essential: [HotkeyAction] = [.screenshot, .toggleWindow, .newChat, .explainSelection]
+
+    private func rows(_ actions: [HotkeyAction]) -> some View {
+        ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+            if index > 0 { SettingsHairline() }
+            HotkeyRow(action: action, viewModel: viewModel)
         }
     }
 }
@@ -154,7 +163,7 @@ final class HotkeyTextField: NSTextField {
 
     private func startRecording() {
         isRecording = true
-        stringValue = L("Taste drücken…")
+        stringValue = L("Taste drücken …")
         layer?.borderColor = NSColor.controlAccentColor.cgColor
         layer?.borderWidth = 2
         window?.makeFirstResponder(self)

@@ -101,15 +101,15 @@ struct MetricsBar: View {
                     HStack(spacing: 2) {
                         Image(systemName: "bolt.fill")
                             .uiFont(size: 8.5, weight: .bold)
-                        Text(String(format: "%.0f", prefill))
+                        Text(String(format: "%.0f", locale: Loc.locale, prefill))
                             .uiFont(size: 10, weight: .medium, design: .monospaced)
                     }
                     .foregroundStyle(DS.Accent.amber)
-                    .help(String(format: L("Prompt Processing: %.0f tok/s"), prefill))
+                    .help(String(format: L("Prompt Processing: %.0f tok/s"), locale: Loc.locale, prefill))
                 }
 
                 if let tps = metrics.tokensPerSecond {
-                    Text(String(format: L("%.1f tok/s"), tps))
+                    Text(String(format: L("%.1f tok/s"), locale: Loc.locale, tps))
                         .uiFont(size: 11, weight: .semibold, design: .monospaced)
                         .foregroundStyle(tpsColor(tps))
                 }
@@ -169,10 +169,10 @@ struct MetricsBar: View {
             } else {
                 // Kompakt nur ein Wert; Prefill, Kontext und Verlauf stehen im Popover.
                 if let tps = metrics.tokensPerSecond {
-                    Text(String(format: L("%.0f tok/s"), tps))
+                    Text(String(format: L("%.0f tok/s"), locale: Loc.locale, tps))
                         .uiFont(size: 10.5, weight: .semibold, design: .monospaced)
                         .foregroundStyle(tpsColor(tps))
-                        .help(String(format: L("Token Speed: %.1f tok/s"), tps))
+                        .help(String(format: L("Token Speed: %.1f tok/s"), locale: Loc.locale, tps))
                 }
             }
         }
@@ -242,7 +242,7 @@ struct MetricsBar: View {
                         .lineLimit(1)
                     Spacer()
                     if let maxTps = metrics.tpsHistory.max(), let minTps = metrics.tpsHistory.min(), !metrics.tpsHistory.isEmpty {
-                        Text(String(format: L("Min %.0f · Peak %.0f tok/s"), minTps, maxTps))
+                        Text(String(format: L("Min %.0f · Peak %.0f tok/s"), locale: Loc.locale, minTps, maxTps))
                             .uiFont(size: 10, design: .monospaced)
                             .foregroundStyle(.secondary)
                     }
@@ -419,12 +419,12 @@ struct MetricsBar: View {
             }
 
             if metrics.isPrefilling && viewModel.isStreaming {
-                Text(String(format: "%.1f s…", metrics.prefillElapsed))
+                Text(String(format: "%.1f s …", locale: Loc.locale, metrics.prefillElapsed))
                     .uiFont(size: 16, weight: .bold, design: .monospaced)
                     .foregroundStyle(DS.Accent.amber)
             } else if let prefillTps = metrics.effectivePrefillTPS {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(String(format: "%.0f", prefillTps))
+                    Text(String(format: "%.0f", locale: Loc.locale, prefillTps))
                         .uiFont(size: 17, weight: .bold, design: .monospaced)
                         .foregroundStyle(DS.Accent.amber)
                     Text(L("tok/s"))
@@ -442,7 +442,7 @@ struct MetricsBar: View {
                     .uiFont(size: 10.5)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(metrics.timeToFirstToken.map { String(format: "%.2f s", $0) } ?? "—")
+                Text(metrics.timeToFirstToken.map { String(format: "%.2f s", locale: Loc.locale, $0) } ?? "—")
                     .uiFont(size: 10.5, weight: .medium, design: .monospaced)
             }
 
@@ -479,7 +479,7 @@ struct MetricsBar: View {
 
             if let tps = metrics.tokensPerSecond {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(String(format: "%.1f", tps))
+                    Text(String(format: "%.1f", locale: Loc.locale, tps))
                         .uiFont(size: 17, weight: .bold, design: .monospaced)
                         .foregroundStyle(color)
                     Text(L("tok/s"))
@@ -506,7 +506,7 @@ struct MetricsBar: View {
                     .uiFont(size: 10.5)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(metrics.totalDuration.map { String(format: "%.1f s", $0) } ?? (viewModel.isStreaming ? L("läuft…") : "—"))
+                Text(metrics.totalDuration.map { String(format: "%.1f s", locale: Loc.locale, $0) } ?? (viewModel.isStreaming ? L("läuft …") : "—"))
                     .uiFont(size: 10.5, weight: .medium, design: .monospaced)
             }
         }
@@ -533,7 +533,7 @@ struct MetricsBar: View {
                     .uiFont(size: 11, weight: .medium, design: .rounded)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(L("\(metrics.totalTokens) / \(cSize) Tokens (\(Int(fill * 100))%)"))
+                Text(L("\(Loc.number(metrics.totalTokens)) / \(Loc.number(cSize)) Tokens (\(Loc.percent(Int(fill * 100))))"))
                     .uiFont(size: 11, weight: .medium, design: .monospaced)
                     .foregroundStyle(fill > 0.85 ? DS.Accent.rose : .primary)
             }
@@ -562,7 +562,7 @@ struct MetricsBar: View {
                         .uiFont(size: 10.5)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(L("\(metrics.cachedTokens) Tokens (\(Int(metrics.cacheHitRate * 100))%)"))
+                    Text(L("\(Loc.number(metrics.cachedTokens)) Tokens (\(Loc.percent(Int(metrics.cacheHitRate * 100))))"))
                         .uiFont(size: 10.5, weight: .semibold, design: .monospaced)
                         .foregroundStyle(DS.Accent.emerald)
                 }
@@ -591,7 +591,7 @@ struct MetricsBar: View {
 
     private func formatCompactTokens(_ count: Int) -> String {
         if count >= 1000 {
-            return String(format: "%.1fk", Double(count) / 1000.0)
+            return String(format: "%.1fk", locale: Loc.locale, Double(count) / 1000.0)
         }
         return "\(count)"
     }

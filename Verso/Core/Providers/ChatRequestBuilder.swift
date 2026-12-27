@@ -76,7 +76,7 @@ nonisolated struct ChatRequestBuilder {
                                           "json_schema": ["name": jsonSchema.name, "strict": true, "schema": jsonSchema.schema]]
         }
         let adapter = ProviderAdapters.adapter(for: profile.provider)
-        guard sendsOwnValues else { return adapter.adapt(payload: payload) }
+        guard sendsOwnValues else { return withPowerLimit(adapter.adapt(payload: payload)) }
 
         // Ollama nimmt sonst ein kleines Standardfenster und schneidet lange Anfragen vorn stillschweigend ab.
         if profile.provider == .ollama {
@@ -99,6 +99,16 @@ nonisolated struct ChatRequestBuilder {
             guard !name.isEmpty, !Self.reservedKeys.contains(name) else { continue }
             payload[name] = ModelSettings.jsonValue(value)
         }
+        return withPowerLimit(payload)
+    }
+
+    /// Leistungslimit der GPU für oMLX auf diesem Mac (Einstellungen → Leistung & Energie). Es schützt die
+    /// Hardware und ist kein Modellwert, gilt also auch bei „Nur Server-Standard“. Ein eigener Parameter
+    /// gleichen Namens hat Vorrang.
+    private func withPowerLimit(_ payload: [String: Any]) -> [String: Any] {
+        guard profile.isLocalOMLX, payload["gpu_power_limit_w"] == nil, let watts = EnergyState.omlxWatts, watts >= 5 else { return payload }
+        var payload = payload
+        payload["gpu_power_limit_w"] = min(1_000, watts)
         return payload
     }
 

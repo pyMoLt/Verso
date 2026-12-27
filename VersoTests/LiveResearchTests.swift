@@ -91,16 +91,16 @@ final class LiveResearchTests: XCTestCase {
 
     /// Ganze Kette: Frage → Suche in beiden Sprachen → Reranker auf diesem Mac → Antwort mit Belegen.
     /// Braucht `TEST_RUNNER_VERSO_LLM=<baseURL>`, `TEST_RUNNER_VERSO_LLM_MODEL=<name>` und
-    /// `TEST_RUNNER_VERSO_RERANKERS=<Ordner mit den Modelldateien>`.
+    /// `TEST_RUNNER_VERSO_RERANKER_FILES=<Ordner mit den Modelldateien>`.
     @MainActor
     func testAnswerUsesRerankedSources() async throws {
-        guard let server = env["VERSO_LLM"], let name = env["VERSO_LLM_MODEL"], let folder = env["VERSO_RERANKERS"] else {
+        guard let server = env["VERSO_LLM"], let name = env["VERSO_LLM_MODEL"], let folder = env["VERSO_RERANKER_FILES"] else {
             throw XCTSkip("Braucht Sprachmodell und Reranker")
         }
         let model = LocalRerankerID.recommended
         try FileManager.default.createDirectory(at: LocalRerankerID.root, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: model.file)
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: folder).appendingPathComponent(model.download.file).resolvingSymlinksInPath(), to: model.file)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: folder).appendingPathComponent(model.files[0].localPath).resolvingSymlinksInPath(), to: model.file)
         XCTAssertTrue(model.isInstalled)
         defer { try? FileManager.default.removeItem(at: model.file) }
 

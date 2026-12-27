@@ -41,6 +41,7 @@ struct ChatView: View {
                                  topicTint: topicTint)
         }
         .appAppearance(viewModel.appearance, language: viewModel.appLanguage, scale: viewModel.chatFontSize)
+        .environment(\.isSimplified, viewModel.isSimplified)
         .frame(minWidth: 400, minHeight: 400)
         // Text in die Eingabe legen (z. B. „Lernplan erstellen“ auf der Themenseite).
         .onReceive(NotificationCenter.default.publisher(for: .prefillInput)) { note in
@@ -155,7 +156,7 @@ struct ChatView: View {
 
     /// Themenfarbe für das Farbfeld: im Chat und auf der Themenseite.
     private var topicTint: Color? {
-        guard viewModel.colorFieldFollowsTopic else { return nil }
+        guard viewModel.colorFieldFollowsTopic, !viewModel.isSimplified else { return nil }
         if let id = viewModel.route.topicId { return viewModel.topic(id: id)?.color.color }
         guard viewModel.route.isChat, let session = viewModel.activeSession else { return nil }
         return viewModel.topic(for: session)?.color.color
@@ -166,7 +167,7 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 headerBar
                 // Auf der leeren Startseite steht der nächste Schritt schon in der Zeile „Heute“.
-                if viewModel.activeSession?.messages.isEmpty == false {
+                if viewModel.activeSession?.messages.isEmpty == false, !viewModel.isSimplified {
                     StudyPlanChatBar(viewModel: viewModel)
                         .animation(.snappy(duration: 0.2), value: viewModel.activeSession?.topicId)
                 }
@@ -230,7 +231,9 @@ struct ChatView: View {
                 )
             }
             .overlay(alignment: .top) {
-                if let count = viewModel.topicMigrationNotice {
+                if viewModel.isSimplified {
+                    EmptyView()
+                } else if let count = viewModel.topicMigrationNotice {
                     TopicMigrationBanner(count: count) { viewModel.topicMigrationNotice = nil }
                         .padding(.top, DS.Layout.titlebarRow + 36)
                         .padding(.horizontal, DS.Space.l)
@@ -343,7 +346,7 @@ struct ChatView: View {
             // Ampel und beginnt ohne Seitenleiste rechts neben den Fensterknöpfen.
             HStack(spacing: 7) {
                 // Pfad „Thema › Chat“ und Themen-Chip.
-                if let session = viewModel.activeSession, let topic = viewModel.topic(for: session) {
+                if !viewModel.isSimplified, let session = viewModel.activeSession, let topic = viewModel.topic(for: session) {
                     Button { viewModel.navigate(to: .topic(topic.id)) } label: {
                         HStack(spacing: 5) {
                             TopicDot(color: topic.color.color, symbol: topic.symbol)
@@ -369,8 +372,13 @@ struct ChatView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let session = viewModel.activeSession {
+                if let session = viewModel.activeSession, session.isTemporary {
+                    TemporaryChatChip(canKeep: !session.messages.isEmpty) { viewModel.keepTemporaryChat(id: session.id) }
+                }
+                if let session = viewModel.activeSession, !viewModel.isSimplified {
+                    // Der Titel gibt Platz ab, bevor die Frage nach dem Thema gekürzt wird.
                     TopicChip(viewModel: viewModel, session: session)
+                        .layoutPriority(1)
                 }
             }
             .frame(height: DS.Layout.titlebarRow)
@@ -508,7 +516,7 @@ struct ChatView: View {
     /// Karteikarten-Chip mit Fällig-Badge.
     @ViewBuilder
     private func headerQuizChip(compact: Bool) -> some View {
-        if viewModel.activeSession != nil, !viewModel.isStreaming {
+        if viewModel.activeSession != nil, !viewModel.isStreaming, !viewModel.isSimplified {
             // Fällig im Thema dieses Chats; die Summe über alle Themen steht in der Seitenleiste.
             let due = viewModel.dueCount(topic: viewModel.activeSession?.topicId)
             Button(action: {
@@ -579,7 +587,9 @@ struct ChatView: View {
     /// Menü ⋯ im Chat-Kopf: Lernplan aus diesem Chat, Suchen, Exportieren.
     private var chatMenu: some View {
         Menu {
-            Button(L("Lernplan aus diesem Chat …"), systemImage: "checklist") { viewModel.openPlanDialogForChat() }
+            if !viewModel.isSimplified {
+                Button(L("Lernplan aus diesem Chat …"), systemImage: "checklist") { viewModel.openPlanDialogForChat() }
+            }
             if ToolRegistry.shared.fileToolsEnabled {
                 Button(L("Dateien dieses Chats …"), systemImage: "folder") { viewModel.overlay = .chatFiles }
             }
@@ -1131,6 +1141,33 @@ struct AssistantTurnRow<Row: View>: View {
     }
 }
 
+// MARK: - Temporärer Chat
+
+/// Hinweis im Chat-Kopf, dass der Chat nicht gespeichert wird, mit dem Knopf, ihn doch zu behalten.
+struct TemporaryChatChip: View {
+    let canKeep: Bool
+    let onKeep: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Space.s) {
+            Label(L("Temporär"), systemImage: SimplifiedChatMode.temporary.symbol)
+                .foregroundStyle(.secondary)
+                .help(L("Dieser Chat wird nicht gespeichert. Er verschwindet, sobald du das Fenster schließt oder einen neuen beginnst."))
+            if canKeep {
+                Button(L("Speichern"), action: onKeep)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(DS.Ink.accent)
+                    .help(L("Diesen Chat dauerhaft behalten"))
+            }
+        }
+        .uiFont(size: 11, weight: .medium, design: .rounded)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(DS.Surface.chip))
+        .fixedSize()
+    }
+}
 
 // MARK: - Hinweis nach „Als Karte merken“
 

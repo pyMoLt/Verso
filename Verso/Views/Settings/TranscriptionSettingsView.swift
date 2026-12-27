@@ -15,7 +15,7 @@ struct TranscriptionSettingsView: View {
                     ForEach(SpeechModelID.transcription) { model in
                         TranscriberCard(model: model, store: store, isActive: active == model) { choose(model) }
                     }
-                    Text(L("Alles läuft auf diesem Mac. Modelle, die eine andere App schon geladen hat, übernimmt Verso ohne neuen Download."))
+                    Text(L("Alles läuft auf diesem Mac. Geladen wird nur, was du hier auswählst."))
                         .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -23,27 +23,19 @@ struct TranscriptionSettingsView: View {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(title: L("Gesprochene Sprache"), subtitle: L("Eine feste Sprache hilft bei kurzen Diktaten."),
                                 icon: "globe", tint: DS.Accent.cyan) {
-                        Picker("", selection: $viewModel.transcriptionLanguage) {
-                            Text(L("Automatisch")).tag(SpeechLanguage?.none)
-                            ForEach(SpeechLanguage.allCases) { Text($0.title).tag(SpeechLanguage?.some($0)) }
-                        }
-                        .labelsHidden()
-                        .frame(width: 200)
-                    }
-                    SettingsHairline()
-                    SettingsRow(title: L("Modell entladen"), subtitle: L("Wann der Spracherkenner den Speicher wieder freigibt."),
-                                icon: "memorychip", tint: DS.Accent.cyan) {
-                        Picker("", selection: $viewModel.transcriptionUnloadPolicy) {
-                            Text(L("Nach jeder Nutzung")).tag(ModelUnloadPolicy.afterEach)
-                            Text(ModelUnloadPolicy.afterIdle.title).tag(ModelUnloadPolicy.afterIdle)
-                            Text(ModelUnloadPolicy.never.title).tag(ModelUnloadPolicy.never)
-                        }
-                        .labelsHidden()
-                        .frame(width: 200)
+                        SettingsPicker(options: [nil] + SpeechLanguage.allCases.map(Optional.some), selection: $viewModel.transcriptionLanguage,
+                                       label: { $0?.title ?? L("Automatisch") })
                     }
                 }
             }
-            settingsSection(icon: "mic.fill", title: L("So benutzt du es"), tint: DS.Accent.cyan) {
+            SettingsDisclosureSection(title: L("Erweitert (Transkription)"), subtitle: L("Wann der Spracherkenner den Speicher freigibt")) {
+                SettingsRow(title: L("Modell entladen"), subtitle: L("Wann der Spracherkenner den Speicher wieder freigibt."),
+                            icon: "memorychip", tint: DS.Accent.cyan) {
+                    SettingsPicker(options: [.afterEach, .afterIdle, .never], selection: $viewModel.transcriptionUnloadPolicy,
+                                   label: { $0 == .afterEach ? L("Nach jeder Nutzung") : $0.title })
+                }
+            }
+            SettingsDisclosureSection(title: L("So benutzt du es"), subtitle: L("Diktat, Audiodateien und was danach kommt")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     Label(L("Diktat: Mikrofon links in der Eingabe. Klick startet, zweiter Klick schreibt den Text."), systemImage: "mic")
                     Label(L("Datei: Aufnahme über die Büroklammer anhängen oder in den Chat ziehen (m4a, mp3, wav, mp4, mov)."), systemImage: "paperclip")
@@ -79,8 +71,9 @@ private struct TranscriberCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.title).uiFont(size: 13.5, weight: .semibold, design: .rounded)
                         Text(model.summary).uiFont(size: 12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        Text([model.languages.map { $0.rawValue.uppercased() }.joined(separator: " "), model.speedNote, model.sizeNote, model.license].joined(separator: " · "))
+                        Text([model.languages.map { $0.rawValue.uppercased() }.joined(separator: " "), model.sizeNote, model.license].joined(separator: " · "))
                             .uiFont(size: 11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        SpeechModelBadges(model: model, store: store).padding(.top, 2)
                     }
                     Spacer(minLength: 0)
                 }
@@ -97,18 +90,22 @@ private struct TranscriberCard: View {
     @ViewBuilder private func control(_ state: SpeechModelState) -> some View {
         switch state {
         case .ready:
-            Button(L("Löschen"), role: .destructive) { Task { await store.remove(model) } }.smallControl()
+            Button(L("Löschen"), role: .destructive) { Task { await store.remove(model) } }
+                .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.rose))
         case .downloading(let progress, let step):
-            HStack { ProgressView(value: progress).frame(width: 80).help(step); Button(L("Abbrechen")) { store.cancel(model) }.controlSize(.small) }
+            HStack {
+                ProgressView(value: progress).frame(width: 80).help(step)
+                Button(L("Abbrechen")) { store.cancel(model) }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
+            }
         case .failed(let message):
             VStack(alignment: .trailing) {
                 Text(message).uiFont(.caption2).foregroundStyle(DS.Accent.rose).lineLimit(2).frame(maxWidth: 170).help(message)
-                Button(L("Erneut"), action: choose).smallControl()
+                Button(L("Erneut"), action: choose).buttonStyle(SoftActionButtonStyle())
             }
         case .notInstalled, .termsRequired, .noToken:
-            Button(store.isOnThisMac(model) ? L("Übernehmen") : L("Laden"), action: choose)
-                .smallControl()
-                .help(store.isOnThisMac(model) ? L("Liegt schon auf diesem Mac") : model.sizeNote)
+            Button(L("Laden"), action: choose)
+                .buttonStyle(SoftActionButtonStyle())
+                .help(model.sizeNote)
         }
     }
 }

@@ -43,8 +43,12 @@ extension ChatViewModel {
             lastInvisiblePromptError = L("kein Endpunkt eingerichtet")
             return nil
         }
-        // Eigener Server oder eigenes Modell für den Hintergrund: Klappt es dort nicht, übernimmt das Hauptmodell.
-        if useBackgroundJobModel {
+        // Modell auf diesem Mac: nur Text. Bilder und alles, was dort nicht klappt, übernimmt das Hauptmodell.
+        if useBackgroundJobModel, backgroundModelSource == .onDevice {
+            if let text = await localAnswer(prompt, context: context, imageBase64: imageBase64, maxTokens: maxTokens, jsonSchema: jsonSchema?.name) { return text }
+            if Task.isCancelled { return nil }
+        } else if useBackgroundJobModel {
+            // Eigener Server oder eigenes Modell für den Hintergrund: Klappt es dort nicht, übernimmt das Hauptmodell.
             let helper = backgroundProfile(for: main)
             if helper.id != main.id || ChatRequestBuilder(profile: helper).model(for: .background(useBackgroundModel: true, disableThinking: false)) != main.model {
                 if await isReachable(helper, comparedTo: main),
@@ -64,8 +68,26 @@ extension ChatViewModel {
 
     /// Profil der Hintergrundaufgaben: der gewählte Server, sonst der des Hauptmodells.
     func backgroundProfile(for main: EndpointProfile) -> EndpointProfile {
-        profiles.first { $0.id == backgroundProfileID } ?? main
+        guard backgroundModelSource == .otherEndpoint else { return main }
+        return profiles.first { $0.id == backgroundProfileID } ?? main
     }
+
+    /// Antwort des Hintergrundmodells auf diesem Mac; `nil`, wenn es fehlt, Bilder im Spiel sind oder es scheitert.
+    private func localAnswer(_ prompt: String, context: [ChatMessage], imageBase64: String?, maxTokens: Int?, jsonSchema: String?) async -> String? {
+        guard let model = localBackgroundModelID, model.isInstalled, imageBase64 == nil,
+              !context.contains(where: { Self.imagePayloadBase64(for: $0) != nil }) else { return nil }
+        var messages = context.map { LocalLLMMessage(role: $0.role, content: $0.content) } + [LocalLLMMessage(role: "user", content: prompt)]
+        if messages.first?.role != "system" { messages.insert(LocalLLMMessage(role: "system", content: Self.backgroundSystemPrompt), at: 0) }
+        do {
+            return try await LocalBackgroundLLMEngine.shared.complete(model, messages: messages, maxTokens: maxTokens ?? Self.localTokenLimit(jsonSchema), wantsJSON: jsonSchema != nil)
+        } catch {
+            if !(error is CancellationError) { AppLog.chat.info("Hintergrundmodell auf diesem Mac ohne Antwort, Hauptmodell übernimmt: \(error.localizedDescription)") }
+            return nil
+        }
+    }
+
+    /// Ein Titel ist kurz, ein Glossar braucht mehr Platz.
+    nonisolated static func localTokenLimit(_ schema: String?) -> Int { schema == "chat_title" ? 128 : 512 }
 
     /// Ein anderer Server wird vorher kurz gefragt: Ist er aus, soll niemand auf einen langen Timeout warten.
     private func isReachable(_ helper: EndpointProfile, comparedTo main: EndpointProfile) async -> Bool {
@@ -262,7 +284,8 @@ extension ChatViewModel {
         guard let sessionIdx = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
         let session = sessions[sessionIdx]
 
-        if autoLabelingEnabled {
+        // Ein temporärer Chat braucht weder Titel noch Thema.
+        if autoLabelingEnabled, !session.isTemporary {
             // `sendMessage()` setzt sofort einen groben Titel aus den ersten 40 Zeichen der Nachricht.
             // Ausgelöst wird deshalb, solange der Titel noch dieser Präfix (oder „Neuer Chat“) ist. Das deckt
             // auch Runden mit mehreren Textnachrichten ab (Tool-Runde mit Zwischentext).
@@ -346,8 +369,8 @@ extension ChatViewModel {
         let context = refine ? Array(dialog.suffix(10)) : Array(dialog.prefix(6))
         guard !context.isEmpty else { return }
 
-        backgroundJobStatus = L("Generiere Titel...")
-        defer { if backgroundJobStatus == L("Generiere Titel...") { backgroundJobStatus = nil } }
+        backgroundJobStatus = L("Generiere Titel …")
+        defer { if backgroundJobStatus == L("Generiere Titel …") { backgroundJobStatus = nil } }
 
         let subjectHint = topicHint
         let schema: [String: Any] = [
@@ -418,8 +441,8 @@ extension ChatViewModel {
         describingImages.insert(messageId)
         defer { describingImages.remove(messageId) }
 
-        backgroundJobStatus = L("Beschreibe Bild...")
-        defer { if backgroundJobStatus == L("Beschreibe Bild...") { backgroundJobStatus = nil } }
+        backgroundJobStatus = L("Beschreibe Bild …")
+        defer { if backgroundJobStatus == L("Beschreibe Bild …") { backgroundJobStatus = nil } }
 
         let description = await sendInvisiblePrompt(
             "Beschreibe kurz und präzise (2-4 Sätze), was auf diesem Screenshot zu sehen ist. " +

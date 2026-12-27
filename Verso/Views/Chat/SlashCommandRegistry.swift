@@ -14,6 +14,8 @@ struct SlashCommand: Identifiable {
 /// `ChatViewModel.slashCommandRegistry`), weil die Befehle `weak self` der Instanz erfassen.
 class SlashCommandRegistry {
     var commands: [SlashCommand] = []
+    /// Lernbefehle: Die schlichte Oberfläche schlägt sie nicht vor (getippt funktionieren sie weiter).
+    static let learning: Set<String> = ["quiz", "lernplan", "fall"]
 
     init() {
         // Die Registrierung der konkreten Befehle erfolgt durch das ChatViewModel,

@@ -32,7 +32,8 @@ extension ChatViewModel {
 
         let sourceTitle = sessions[sessionIdx].title
         let branchTitle = String("Zweig: \(sourceTitle)".prefix(40))
-        let branch = ChatSession(title: branchTitle, messages: plan.history)
+        var branch = ChatSession(title: branchTitle, messages: plan.history)
+        branch.isTemporary = sessions[sessionIdx].isTemporary
         sessions.insert(branch, at: 0)
         activeSessionId = branch.id
         SessionStore.shared.save(branch)
@@ -50,7 +51,8 @@ extension ChatViewModel {
 
         let copied = Array(sessions[sessionIdx].messages.prefix(srcIdx + 1))
         let branchTitle = String("Zweig: \(sessions[sessionIdx].title)".prefix(40))
-        let branch = ChatSession(title: branchTitle, messages: copied)
+        var branch = ChatSession(title: branchTitle, messages: copied)
+        branch.isTemporary = sessions[sessionIdx].isTemporary
         sessions.insert(branch, at: 0)
         activeSessionId = branch.id
         SessionStore.shared.save(branch)
@@ -138,7 +140,7 @@ extension ChatViewModel {
             addSystemMessage(text: L("YouTube-Import während einer laufenden Antwort nicht möglich – bitte nach Abschluss erneut senden."))
             return
         }
-        addSystemMessage(text: L("Lade YouTube-Transkript…"))
+        addSystemMessage(text: L("Lade YouTube-Transkript …"))
         let preferredLanguage = youtubeSubtitleLanguage
         let charLimit = youtubeTranscriptCharLimit
         Task {
@@ -167,7 +169,7 @@ extension ChatViewModel {
                     let docMsg = ChatMessage(role: "document", content: "", documentAttachment: attachment)
                     sessions[idx].messages.append(docMsg)
                     let trimNote = trimmed ? L(" (auf \(charLimit) Zeichen gekürzt, siehe Erweitert-Einstellungen)") : ""
-                    addSystemMessage(text: L("Video „\(finalTitle)“ importiert (\(finalTranscript.count / 1000)k Zeichen Transkript\(trimNote)). Frag mich jetzt irgendwas dazu – z.B. „Fasse das Video zusammen“."))
+                    addSystemMessage(text: L("Video „\(finalTitle)“ importiert (\(finalTranscript.count / 1000)k Zeichen Transkript\(trimNote)). Frag mich jetzt irgendwas dazu – z. B. „Fasse das Video zusammen“."))
                     // Der Import ist ein großer Kontext-Sprung – Hinweis sofort aktualisieren.
                     refreshCompactionHint()
                 }

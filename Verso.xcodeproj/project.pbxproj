@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B0E5C0DE0000000000000001 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE0000000000000009 /* FluidAudio */; };
 		B0E5C0DE000000000000000B /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE000000000000000D /* llama */; };
+		B0E5C0DE000000000000000E /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE0000000000000010 /* Tokenizers */; };
 		B0E5C0DE0000000000000002 /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = B0E5C0DE000000000000000A /* ptts */; };
 		B0E5C0DE0000000000000003 /* phonon-coreml-export in CopyFiles */ = {isa = PBXBuildFile; fileRef = B0E5C0DE0000000000000004 /* phonon-coreml-export */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -90,6 +91,7 @@
 				B0E5C0DE0000000000000001 /* FluidAudio in Frameworks */,
 				B0E5C0DE0000000000000002 /* ptts in Frameworks */,
 				B0E5C0DE000000000000000B /* llama in Frameworks */,
+				B0E5C0DE000000000000000E /* Tokenizers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -163,6 +165,7 @@
 				B0E5C0DE0000000000000009 /* FluidAudio */,
 				B0E5C0DE000000000000000A /* ptts */,
 				B0E5C0DE000000000000000D /* llama */,
+				B0E5C0DE0000000000000010 /* Tokenizers */,
 			);
 			productName = Verso;
 			productReference = 83E98BE32F92A6AA001A2319 /* Verso.app */;
@@ -250,6 +253,7 @@
 			packageReferences = (
 				B0E5C0DE0000000000000007 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				B0E5C0DE0000000000000008 /* XCRemoteSwiftPackageReference "xn-ptts" */,
+				B0E5C0DE000000000000000F /* XCRemoteSwiftPackageReference "swift-transformers" */,
 				B0E5C0DE000000000000000C /* XCLocalSwiftPackageReference "Packages/LlamaRuntime" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -457,7 +461,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Verso.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -483,7 +487,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.Verso;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -508,7 +512,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Verso.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -534,7 +538,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.Verso;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -552,11 +556,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -573,11 +577,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -593,10 +597,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -612,10 +616,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 5.1.1;
+				MARKETING_VERSION = 5.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pymolt.VersoUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -692,6 +696,14 @@
 				version = 0.9.0;
 			};
 		};
+		B0E5C0DE000000000000000F /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-transformers";
+			requirement = {
+				kind = exactVersion;
+				version = 1.4.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -708,6 +720,11 @@
 		B0E5C0DE000000000000000D /* llama */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = llama;
+		};
+		B0E5C0DE0000000000000010 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B0E5C0DE000000000000000F /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

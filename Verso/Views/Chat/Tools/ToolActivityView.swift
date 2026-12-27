@@ -113,7 +113,7 @@ struct ToolActivityView: View {
             guard p.isFileTool, !p.argumentsComplete else { return nil }
             let chars = p.code.count
             guard chars > 0 else { return nil }
-            return chars >= 1000 ? L("\(String(format: "%.1f", Double(chars) / 1000))k Zeichen") : L("\(chars) Zeichen")
+            return chars >= 1000 ? L("\(String(format: "%.1f", locale: Loc.locale, Double(chars) / 1000))k Zeichen") : L("\(chars) Zeichen")
         }
         if p.isLimitReached { return L("Limit erreicht") }
         switch call.name {
@@ -425,7 +425,7 @@ struct SourceStatusLine: View {
 
     nonisolated static func describe(_ status: ResearchSourceStatus) -> String {
         let name = status.source.shortName
-        let time = status.seconds.map { String(format: "%.1f s", $0) } ?? ""
+        let time = status.seconds.map { String(format: "%.1f s", locale: Loc.locale, $0) } ?? ""
         // Ein eigener Such-Server, der schweigt, hat fast immer eine veraltete Adresse.
         let checkAddress = status.source == .searxng ? L(" – Adresse in den Einstellungen prüfen") : ""
         switch status.state {
@@ -445,7 +445,7 @@ struct SourceStatusLine: View {
 
     nonisolated static func describe(phases: [ResearchPhaseTiming]) -> String {
         phases.map { timing in
-            let time = String(format: "%.1f s", timing.seconds)
+            let time = String(format: "%.1f s", locale: Loc.locale, timing.seconds)
             switch timing.phase {
             case .sources: return L("Quellen \(time)")
             case .fullText: return L("Volltext \(time)")

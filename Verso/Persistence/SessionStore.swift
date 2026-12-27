@@ -171,6 +171,8 @@ final class SessionStore {
     /// Gemeinsame Logik für save() und saveTrashed(): schreibt Bilder aus, entfernt Base64 aus dem
     /// JSON und schreibt atomar. Fehler werden protokolliert.
     private func persist(_ session: ChatSession, to url: URL) {
+        // Der einzige Weg auf die Platte: Temporäre Chats enden hier.
+        guard !session.isTemporary else { return }
         var strippedSession = session
         strippedSession.messages = session.messages.map { msg -> ChatMessage in
             var m = msg

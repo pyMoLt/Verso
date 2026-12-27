@@ -78,6 +78,9 @@ nonisolated struct SpeechVoice: Hashable, Identifiable, Codable, Sendable {
     /// Gespeicherte Form „engine/sprache/name“.
     var id: String { "\(engine.rawValue)/\(language.rawValue)/\(name)" }
 
+    /// Name ohne Sprachkürzel: „Anna“ statt „Anna (de-DE)“.
+    var shortName: String { displayName.components(separatedBy: " (").first ?? displayName }
+
     static func parse(_ id: String) -> (engine: SpeechEngineID, language: SpeechLanguage, name: String)? {
         let parts = id.split(separator: "/", maxSplits: 2).map(String.init)
         guard parts.count == 3, let engine = SpeechEngineID(rawValue: parts[0]),
@@ -94,6 +97,17 @@ nonisolated struct SynthesizedAudio: Sendable {
     var wordStarts: [Double]?
 
     var duration: Double { sampleRate > 0 ? Double(samples.count) / sampleRate : 0 }
+
+    /// Als WAV-Datei im Speicher (16 Bit, ein Kanal), für die Hörprobe.
+    var wavData: Data {
+        func bytes(_ value: some FixedWidthInteger) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let rate = UInt32(sampleRate), size = UInt32(samples.count * 2)
+        var data = Data("RIFF".utf8) + bytes(36 + size) + Data("WAVEfmt ".utf8) + bytes(UInt32(16))
+        data += bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(rate) + bytes(rate * 2) + bytes(UInt16(2)) + bytes(UInt16(16))
+        data += Data("data".utf8) + bytes(size)
+        for sample in samples { data += bytes(Int16(max(-1, min(1, sample)) * 32_767)) }
+        return data
+    }
 }
 
 // MARK: - Einstellungen
@@ -136,7 +150,7 @@ nonisolated enum ModelUnloadPolicy: String, Codable, CaseIterable, Identifiable,
     var title: String {
         switch self {
         case .afterEach: L("Nach jedem Vorlesen")
-        case .afterIdle: L("Nach 5 min Leerlauf")
+        case .afterIdle: L("Nach kurzem Leerlauf")
         case .never: L("Geladen lassen")
         }
     }

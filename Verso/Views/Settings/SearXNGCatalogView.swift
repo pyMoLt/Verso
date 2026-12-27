@@ -140,14 +140,15 @@ struct SearXNGCatalogView: View {
                         .modifier(SettingsFieldStyle(monospaced: true))
                 }
             }
-            HStack(spacing: DS.Space.m) {
-                labeledField(L("Ort")) {
-                    PillPicker(options: SearXNGServer.Location.allCases, selection: binding.location,
-                               label: { $0 == .local ? L("Lokal") : L("Remote") }, compact: true)
+            // Reicht die Breite nicht für beide Auswahlen, stehen sie untereinander.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: DS.Space.m) {
+                    placePicker(binding).fixedSize()
+                    authPicker(binding).fixedSize()
                 }
-                labeledField(L("Anmeldung")) {
-                    PillPicker(options: SearXNGServer.Auth.allCases, selection: binding.auth,
-                               label: authLabel, compact: true)
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    placePicker(binding)
+                    authPicker(binding)
                 }
             }
             if binding.wrappedValue.auth != .none {
@@ -183,19 +184,6 @@ struct SearXNGCatalogView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: DS.Space.s) {
-                Button(L("Speichern")) { saveDraft() }
-                    .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
-                    .disabled(binding.wrappedValue.url.trimmingCharacters(in: .whitespaces).count < 8)
-                Button(L("Abbrechen")) { draft = nil; isNew = false; draftSecret = "" }
-                    .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
-                Button {
-                    if let draft { ping(draft, headers: draft.authHeaders(secret: draftSecret)) }
-                } label: {
-                    if pingingID == draft?.id { ProgressView().controlSize(.mini) } else { Text(L("Ping")) }
-                }
-                .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
-                .disabled(pingingID != nil)
-                Spacer()
                 if !isNew, let id = draft?.id {
                     Button(L("Löschen")) {
                         viewModel.deleteSearXNGServer(id)
@@ -204,10 +192,36 @@ struct SearXNGCatalogView: View {
                     }
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.rose))
                 }
+                Button {
+                    if let draft { ping(draft, headers: draft.authHeaders(secret: draftSecret)) }
+                } label: {
+                    if pingingID == draft?.id { ProgressView().controlSize(.mini) } else { Text(L("Ping")) }
+                }
+                .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
+                .disabled(pingingID != nil)
+                Spacer()
+                Button(L("Abbrechen")) { draft = nil; isNew = false; draftSecret = "" }
+                    .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
+                Button(L("Sichern")) { saveDraft() }
+                    .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
+                    .disabled(binding.wrappedValue.url.trimmingCharacters(in: .whitespaces).count < 8)
             }
         }
         .padding(DS.Space.s)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.07)))
+    }
+
+    private func placePicker(_ server: Binding<SearXNGServer>) -> some View {
+        labeledField(L("Ort")) {
+            PillPicker(options: SearXNGServer.Location.allCases, selection: server.location,
+                       label: { $0 == .local ? L("Lokal") : L("Remote") }, compact: true)
+        }
+    }
+
+    private func authPicker(_ server: Binding<SearXNGServer>) -> some View {
+        labeledField(L("Anmeldung")) {
+            PillPicker(options: SearXNGServer.Auth.allCases, selection: server.auth, label: authLabel, compact: true)
+        }
     }
 
     private func saveDraft() {

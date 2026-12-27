@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 // MARK: - Stimmen-Galerie
@@ -52,13 +53,11 @@ struct VoiceGalleryView: View {
                     VStack(alignment: .leading, spacing: DS.Space.s) { languagePicker; scopePicker }
                 }
                 if scope == .all { filters }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210 * max(1, scale)), spacing: DS.Space.s, alignment: .top)], spacing: DS.Space.s) {
-                    ForEach(visible) { entry in
-                        VoiceCard(entry: entry, state: state(entry.voice), isSelected: current == entry.id,
-                                  isOnThisMac: isOnThisMac(entry.voice), isPlaying: player.playing == entry.id,
-                                  canPlay: VoiceSamplePlayer.canPlay(entry.voice),
-                                  play: { player.toggle(entry.voice) }, choose: { choose(entry.voice) })
-                    }
+                CardGrid(items: visible, minWidth: 220 * max(1, scale), spacing: DS.Space.s) { entry in
+                    VoiceCard(entry: entry, state: state(entry.voice), isSelected: current == entry.id,
+                              isPlaying: player.playing == entry.id,
+                              canPlay: VoiceSamplePlayer.canPlay(entry.voice),
+                              play: { player.toggle(entry.voice) }, choose: { choose(entry.voice) })
                 }
                 if visible.isEmpty {
                     Text(L("Keine Stimme passt zu den Filtern.")).uiFont(.callout).foregroundStyle(.secondary)
@@ -72,7 +71,13 @@ struct VoiceGalleryView: View {
                     .uiFont(.caption).foregroundStyle(.secondary)
             }
         }
-        .task(id: language) { entries = VoiceCatalog.entries(language) }
+        .task(id: language) {
+            entries = VoiceCatalog.entries(language)
+            await AppleVoiceCache.shared.load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .appleVoicesChanged).receive(on: RunLoop.main)) { _ in
+            entries = VoiceCatalog.entries(language)
+        }
         .onDisappear { player.stop() }
     }
 
@@ -85,22 +90,16 @@ struct VoiceGalleryView: View {
     }
 
     private var filters: some View {
-        HStack(spacing: DS.Space.s) {
-            Picker(L("Modell"), selection: $engine) {
-                Text(L("Alle Modelle")).tag(SpeechEngineID?.none)
-                ForEach(SpeechEngineID.allCases.filter { id in entries.contains { $0.voice.engine == id } }) { Text($0.title).tag(SpeechEngineID?.some($0)) }
-            }
-            Picker(L("Stimme"), selection: $gender) {
-                Text(L("Alle")).tag(Gender.any)
-                Text(L("Weiblich")).tag(Gender.female)
-                Text(L("Männlich")).tag(Gender.male)
-            }
-            Toggle(L("Nur geladene"), isOn: $onlyReady).toggleStyle(.checkbox)
-            Spacer(minLength: 0)
-            TextField(L("Suchen"), text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 140)
+        FlowRow {
+            SettingsPicker(options: [nil] + SpeechEngineID.allCases.filter { id in entries.contains { $0.voice.engine == id } }.map(Optional.some),
+                           selection: $engine, label: { $0?.title ?? L("Alle Modelle") }, width: 150)
+                .accessibilityLabel(L("Modell"))
+            SettingsPicker(options: [Gender.any, .female, .male], selection: $gender,
+                           label: { $0 == .any ? L("Alle") : $0 == .female ? L("Weiblich") : L("Männlich") }, width: 110)
+                .accessibilityLabel(L("Stimme"))
+            Toggle(L("Nur geladene"), isOn: $onlyReady).toggleStyle(.switch).smallControl()
+            TextField(L("Suchen"), text: $query).modifier(SettingsFieldStyle()).frame(width: 140)
         }
-        .labelsHidden()
-        .smallControl()
     }
 
     private func pack(_ voice: SpeechVoice) -> (SpeechModelID, SpeechLanguage?)? {
@@ -109,10 +108,6 @@ struct VoiceGalleryView: View {
 
     private func state(_ voice: SpeechVoice) -> SpeechModelState {
         pack(voice).map { store.state($0.0, language: $0.1) } ?? .ready
-    }
-
-    private func isOnThisMac(_ voice: SpeechVoice) -> Bool {
-        pack(voice).map { store.isOnThisMac($0.0, language: $0.1) } ?? false
     }
 
     private func choose(_ voice: SpeechVoice) {
@@ -130,7 +125,6 @@ private struct VoiceCard: View {
     let entry: VoiceEntry
     let state: SpeechModelState
     let isSelected: Bool
-    let isOnThisMac: Bool
     let isPlaying: Bool
     let canPlay: Bool
     let play: () -> Void
@@ -149,14 +143,20 @@ private struct VoiceCard: View {
             .accessibilityLabel(L("Hörprobe \(entry.voice.displayName)"))
 
             Button(action: choose) {
-                HStack(spacing: DS.Space.s) {
-                    VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: DS.Space.s) {
                         Text(entry.voice.displayName).uiFont(size: 13, weight: .semibold, design: .rounded).lineLimit(1)
-                        Text(details).uiFont(size: 11).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        status
+                        Spacer(minLength: 0)
+                        if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(DS.Ink.accent) }
                     }
+                    if !entry.note.isEmpty { Text(entry.note).uiFont(size: 11).foregroundStyle(.secondary).lineLimit(1) }
+                    status
                     Spacer(minLength: 0)
-                    if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(DS.Ink.accent) }
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(origin).uiFont(size: 10.5).foregroundStyle(.secondary).lineLimit(1)
+                        Text(license).uiFont(size: 10).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .contentShape(Rectangle())
             }
@@ -166,23 +166,25 @@ private struct VoiceCard: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isSelected ? DS.Accent.brand.opacity(0.12) : DS.Surface.chip))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isSelected ? DS.Accent.brand.opacity(0.6) : .clear, lineWidth: 1.5))
     }
 
-    private var details: String {
-        [entry.voice.engine.title, entry.voice.isFemale.map { $0 ? L("weiblich") : L("männlich") }, entry.note.isEmpty ? nil : entry.note]
-            .compactMap { $0 }.joined(separator: " · ")
+    /// Zum Beispiel „Supertonic 3 · weiblich“.
+    private var origin: String {
+        [entry.voice.engine.title, entry.voice.isFemale.map { $0 ? L("weiblich") : L("männlich") }].compactMap { $0 }.joined(separator: " · ")
     }
+    private var license: String { VoiceCatalog.model(entry.voice.engine)?.license ?? "macOS" }
+    private var details: String { [origin, entry.note.isEmpty ? nil : entry.note].compactMap { $0 }.joined(separator: " · ") }
 
     @ViewBuilder private var status: some View {
         switch state {
         case .ready:
             EmptyView()
         case .notInstalled:
-            Label(isOnThisMac ? L("Liegt schon auf diesem Mac") : L("Wird beim Auswählen geladen"),
-                  systemImage: isOnThisMac ? "internaldrive" : "arrow.down.circle")
-                .uiFont(size: 10.5).foregroundStyle(isOnThisMac ? DS.Accent.emerald : .secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Label(L("Wird beim Auswählen geladen"), systemImage: "arrow.down.circle")
+                .uiFont(size: 10.5).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         case .downloading(let progress, _):
             ProgressView(value: progress).controlSize(.mini)
         case .termsRequired:

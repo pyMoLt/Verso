@@ -304,40 +304,16 @@ struct PillPicker<Value: Hashable>: View {
     let label: (Value) -> String
     var symbol: ((Value) -> String?)? = nil
     var compact = false
-    @Namespace private var namespace
 
+    /// Zu wenig Platz: Die Zeile lässt sich schieben, statt Namen abzuschneiden.
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = option == selection
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) { selection = option }
-                } label: {
-                    HStack(spacing: 5) {
-                        if let name = symbol?(option) { Image(systemName: name).uiFont(size: 11, weight: .medium) }
-                        Text(label(option))
-                    }
-                    .lineLimit(1)
-                    .fixedSize()
-                    .uiFont(size: compact ? 11.5 : 12.5, weight: isSelected ? .semibold : .medium, design: .rounded)
-                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.85))
-                    .padding(.horizontal, compact ? 9 : 13)
-                    .padding(.vertical, compact ? 4 : 6)
-                    .background {
-                        if isSelected {
-                            Capsule().fill(Theme.accentSolid).matchedGeometryEffect(id: "pill", in: namespace)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollingPills(selection: selection) { row }
         }
-        .padding(3)
-        .background(Capsule().fill(Color.primary.opacity(0.05)))
-        .overlay(Capsule().strokeBorder(DS.Ink.hairline, lineWidth: 0.75))
     }
+
+    private var row: some View { PillRow(options: options, selection: $selection, label: label, symbol: symbol, compact: compact) }
 }
 
 /// Farbkreise für die Akzentwahl: Kreis mit Verlauf, Haken bei Auswahl.

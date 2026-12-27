@@ -32,7 +32,7 @@ struct SidebarView: View {
 
     /// Themen filtert die Liste sofort (nur Namen), Chats erst nach der Tipppause.
     private var isSearchingTopics: Bool {
-        viewModel.sidebarSearchMode == .topics && !Topic.normalizedName(searchText).isEmpty
+        !viewModel.isSimplified && viewModel.sidebarSearchMode == .topics && !Topic.normalizedName(searchText).isEmpty
     }
 
     private func clearSearch() {
@@ -66,6 +66,8 @@ struct SidebarView: View {
                     topicSearchResults
                 } else if isSearching {
                     chatSearchResults
+                } else if viewModel.isSimplified {
+                    simpleChatList
                 } else {
                     scopeContent
                 }
@@ -118,13 +120,15 @@ struct SidebarView: View {
             .accessibilityIdentifier("sidebar-new-chat")
             .padding(.bottom, DS.Space.xs)
 
-            SidebarNavRow(title: L("Lernen"), systemImage: "rectangle.on.rectangle.angled",
-                          count: viewModel.dueFlashcardsCount) {
-                viewModel.learnScope = .all
-                viewModel.navigate(to: .learn(.today))
-            }
-            SidebarNavRow(title: L("Screenshots"), systemImage: "photo.on.rectangle.angled", count: 0) {
-                viewModel.overlay = .screenshotGallery
+            if !viewModel.isSimplified {
+                SidebarNavRow(title: L("Lernen"), systemImage: "rectangle.on.rectangle.angled",
+                              count: viewModel.dueFlashcardsCount) {
+                    viewModel.learnScope = .all
+                    viewModel.navigate(to: .learn(.today))
+                }
+                SidebarNavRow(title: L("Screenshots"), systemImage: "photo.on.rectangle.angled", count: 0) {
+                    viewModel.overlay = .screenshotGallery
+                }
             }
         }
         .padding(.horizontal, DS.Space.s)
@@ -134,15 +138,21 @@ struct SidebarView: View {
 
     /// Schmale Seitenleiste: Der Umschalter rückt unter das Feld, sonst bliebe kaum Platz zum Tippen.
     private var searchField: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
-                searchInput.frame(minWidth: 88)
-                SidebarSearchModeSwitch(mode: $viewModel.sidebarSearchMode)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                searchInput.padding(.vertical, 3)
-                SidebarSearchModeSwitch(mode: $viewModel.sidebarSearchMode, fills: true)
-                    .padding(.leading, -(DS.Space.s - 4))
+        Group {
+            if viewModel.isSimplified {
+                searchInput.padding(.vertical, 3).padding(.trailing, 4)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        searchInput.frame(minWidth: 88)
+                        SidebarSearchModeSwitch(mode: $viewModel.sidebarSearchMode)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        searchInput.padding(.vertical, 3)
+                        SidebarSearchModeSwitch(mode: $viewModel.sidebarSearchMode, fills: true)
+                            .padding(.leading, -(DS.Space.s - 4))
+                    }
+                }
             }
         }
         .padding(.leading, DS.Space.s)
@@ -194,6 +204,16 @@ struct SidebarView: View {
     private var scope: SidebarScope {
         if case .topic(let id) = viewModel.sidebarScope, viewModel.topic(id: id) == nil { return .all }
         return viewModel.sidebarScope
+    }
+
+    /// Schlichte Oberfläche: eine flache Liste, die neuesten zuerst. Ein temporärer Chat steht oben, solange es ihn gibt.
+    @ViewBuilder
+    private var simpleChatList: some View {
+        let chats = viewModel.sessions.filter { !$0.messages.isEmpty }.sorted {
+            ($0.isTemporary ? 0 : 1, $0.isPinned == true ? 0 : 1, $1.lastActivityDate) < ($1.isTemporary ? 0 : 1, $1.isPinned == true ? 0 : 1, $0.lastActivityDate)
+        }
+        ForEach(chats) { sessionRow($0) }
+        if chats.isEmpty { emptyHint }
     }
 
     @ViewBuilder
@@ -418,13 +438,15 @@ struct SidebarView: View {
         let topic = viewModel.topic(for: session)
         return SessionRow(
             session: session,
-            canDelete: viewModel.sessions.count > 1,
+            canDelete: viewModel.sessions.count > 1 || viewModel.isSimplified,
+            isSimplified: viewModel.isSimplified,
             // Farbpunkt nur dort, wo Chats verschiedener Themen gemischt stehen.
-            topicColor: scope == .all || isSearching ? (topic?.color.color ?? NoTopicStyle.color) : nil,
+            topicColor: !viewModel.isSimplified && (scope == .all || isSearching) ? (topic?.color.color ?? NoTopicStyle.color) : nil,
             topicHollow: topic == nil,
             onRename: { newTitle in viewModel.renameSession(id: session.id, newTitle: newTitle) },
             onArchive: { viewModel.archiveSession(id: session.id) },
             onDelete: { viewModel.trashSession(id: session.id) },
+            onKeep: { viewModel.keepTemporaryChat(id: session.id) },
             onTogglePin: { viewModel.togglePin(id: session.id) },
             topicMenu: { TopicAssignMenu(viewModel: viewModel, sessionId: session.id, currentTopicId: session.topicId) }
         )
@@ -495,7 +517,7 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if topicHits > 0 {
+            if topicHits > 0, !viewModel.isSimplified {
                 otherModeRow(L("\(topicHits) Treffer in Themen"), systemImage: "folder", mode: .topics)
             }
             cardHitsRow
@@ -515,7 +537,7 @@ struct SidebarView: View {
     /// Treffer in den Lernkarten; Klick öffnet den Kartenbrowser mit dieser Suche.
     @ViewBuilder
     private var cardHitsRow: some View {
-        let hits = isSearching ? viewModel.cardSearchHits(debouncedSearchText) : 0
+        let hits = isSearching && !viewModel.isSimplified ? viewModel.cardSearchHits(debouncedSearchText) : 0
         if hits > 0 {
             Button { viewModel.showCards(matching: debouncedSearchText) } label: {
                 Label(hits == 1 ? L("1 Treffer in Karten") : L("\(hits) Treffer in Karten"), systemImage: "rectangle.on.rectangle.angled")
@@ -545,17 +567,21 @@ struct SidebarView: View {
 
     private var footer: some View {
         HStack(spacing: DS.Space.xs) {
-            SidebarFooterButton(title: L("Archiv"), systemImage: "archivebox",
-                                count: viewModel.archivedSessions.count, highlighted: isArchiveDropTargeted) {
-                viewModel.navigate(to: .archive(search: ""))
+            if !viewModel.isSimplified || !viewModel.archivedSessions.isEmpty {
+                SidebarFooterButton(title: L("Archiv"), systemImage: "archivebox",
+                                    count: viewModel.archivedSessions.count, highlighted: isArchiveDropTargeted) {
+                    viewModel.navigate(to: .archive(search: ""))
+                }
+                // Chats per Drag & Drop direkt archivieren.
+                .onDrop(of: [.text], isTargeted: $isArchiveDropTargeted) { providers in
+                    handleDrop(providers) { viewModel.archiveSession(id: $0) }
+                }
             }
-            // Chats per Drag & Drop direkt archivieren.
-            .onDrop(of: [.text], isTargeted: $isArchiveDropTargeted) { providers in
-                handleDrop(providers) { viewModel.archiveSession(id: $0) }
-            }
-            SidebarFooterButton(title: L("Papierkorb"), systemImage: "trash",
-                                count: viewModel.trashedSessions.count, highlighted: false) {
-                viewModel.navigate(to: .trash)
+            if !viewModel.isSimplified || !viewModel.trashedSessions.isEmpty {
+                SidebarFooterButton(title: L("Papierkorb"), systemImage: "trash",
+                                    count: viewModel.trashedSessions.count, highlighted: false) {
+                    viewModel.navigate(to: .trash)
+                }
             }
             Spacer(minLength: 0)
             SidebarIconButton(systemImage: "gearshape", help: L("Einstellungen (⌘,)")) {
@@ -680,12 +706,15 @@ private struct SidebarFooterButton: View {
 private struct SessionRow<TopicMenu: View>: View {
     let session: ChatSession
     let canDelete: Bool
+    /// Schlichte Oberfläche: Beim Überfahren steht Löschen statt Archivieren, das Thema entfällt.
+    var isSimplified = false
     /// Farbpunkt des Themas (nur in „Alle“, damit man die Chats zuordnen kann).
     var topicColor: Color? = nil
     var topicHollow = false
     let onRename: (String) -> Void
     let onArchive: () -> Void
     let onDelete: () -> Void
+    var onKeep: () -> Void = {}
     let onTogglePin: () -> Void
     /// Untermenü „Thema“.
     @ViewBuilder let topicMenu: () -> TopicMenu
@@ -702,6 +731,12 @@ private struct SessionRow<TopicMenu: View>: View {
         HStack(spacing: DS.Space.s) {
             if let topicColor {
                 TopicDot(color: topicColor, hollow: topicHollow, size: 6)
+            }
+            if session.isTemporary {
+                Image(systemName: SimplifiedChatMode.temporary.symbol)
+                    .foregroundStyle(.secondary)
+                    .uiFont(size: 10)
+                    .help(L("Temporärer Chat: wird nicht gespeichert"))
             }
             if isPinned {
                 Image(systemName: "pin.fill")
@@ -720,16 +755,16 @@ private struct SessionRow<TopicMenu: View>: View {
                     .onTapGesture(count: 2) { beginEditing() }
             }
             Spacer(minLength: 0)
-            // Nur beim Überfahren: Archivieren. Alles Weitere per Rechtsklick.
+            // Nur beim Überfahren: Archivieren (schlicht: Löschen). Alles Weitere per Rechtsklick.
             if isHovered && !isEditing {
-                Button(action: onArchive) {
-                    Image(systemName: "archivebox")
+                Button(action: isSimplified ? onDelete : onArchive) {
+                    Image(systemName: isSimplified ? "trash" : "archivebox")
                         .uiFont(size: 10.5)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help(L("Archivieren"))
-                .accessibilityLabel(L("Chat archivieren"))
+                .help(isSimplified ? deleteTitle : L("Archivieren"))
+                .accessibilityLabel(isSimplified ? L("Chat löschen") : L("Chat archivieren"))
                 .transition(.opacity)
             }
         }
@@ -748,16 +783,20 @@ private struct SessionRow<TopicMenu: View>: View {
         }
         .contextMenu {
             Button(L("Umbenennen")) { beginEditing() }
+            if session.isTemporary { Button(L("Chat speichern")) { onKeep() } }
             Button(isPinned ? L("Nicht mehr anpinnen") : L("Anpinnen")) { onTogglePin() }
-            Menu(L("Thema")) { topicMenu() }
+            if !isSimplified { Menu(L("Thema")) { topicMenu() } }
             Divider()
             Button(L("Archivieren")) { onArchive() }
             if canDelete {
                 Divider()
-                Button(L("In den Papierkorb"), role: .destructive) { onDelete() }
+                Button(deleteTitle, role: .destructive) { onDelete() }
             }
         }
     }
+
+    /// Ein temporärer Chat war nie gespeichert, er landet auch nicht im Papierkorb.
+    private var deleteTitle: String { session.isTemporary ? L("Verwerfen") : L("In den Papierkorb") }
 
     private func beginEditing() {
         draftTitle = session.title

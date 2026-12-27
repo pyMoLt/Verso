@@ -70,11 +70,10 @@ nonisolated enum SpeechModelID: String, CaseIterable, Codable, Identifiable, Sen
     var license: String {
         switch self {
         case .supertonic3: "OpenRAIL-M"
-        case .phonon40m: L("nur privat, Bedingungen auf Hugging Face")
+        case .phonon40m: "CC BY-NC 4.0"
         case .phonon31m, .kokoro: "Apache 2.0"
-        case .pocket: "CC-BY 4.0"
-        case .parakeet, .parakeetUltra, .parakeetV2: "CC-BY 4.0"
-        case .nemotron: "NVIDIA Open Model License"
+        case .pocket, .parakeet, .parakeetUltra, .parakeetV2: "CC BY 4.0"
+        case .nemotron: "NVIDIA Open Model"
         case .appleSpeech: "macOS"
         }
     }
@@ -92,22 +91,26 @@ nonisolated enum SpeechModelID: String, CaseIterable, Codable, Identifiable, Sen
         }
     }
 
-    var speedNote: String {
+    var speed: SpeechSpeed {
         switch self {
-        case .supertonic3: L("sehr schnell")
-        case .phonon40m, .phonon31m: L("schnell, Neural Engine")
-        case .pocket: L("mittel")
-        case .kokoro: L("schnell")
-        case .parakeet, .parakeetUltra, .parakeetV2: L("sehr schnell")
-        case .nemotron: L("live beim Sprechen")
-        case .appleSpeech: L("schnell")
+        case .supertonic3, .phonon40m, .phonon31m, .parakeet, .parakeetUltra, .parakeetV2, .appleSpeech: .veryFast
+        case .kokoro, .nemotron: .fast
+        case .pocket: .aboveRealtime
+        }
+    }
+
+    /// Rechnet auf der Neural Engine: schont den Akku und lässt die GPU frei.
+    var usesNeuralEngine: Bool {
+        switch self {
+        case .supertonic3, .phonon40m, .phonon31m, .parakeetUltra: true
+        default: false
         }
     }
 
     var summary: String {
         switch self {
         case .supertonic3: L("Klare Stimmen in fünf Sprachen, zehn Sprecher.")
-        case .phonon40m: L("Sehr natürliches Deutsch und Englisch. Geschützt: Bedingungen auf Hugging Face akzeptieren.")
+        case .phonon40m: L("Sehr natürliches Deutsch und Englisch. Nur für private Nutzung; vor dem Laden die Bedingungen auf Hugging Face annehmen.")
         case .phonon31m: L("Kleineres Phonon-Modell, nur Englisch, frei nutzbar.")
         case .pocket: L("Natürlicher Klang, 24 Stimmen in jeder Sprache.")
         case .kokoro: L("Beliebte englische Stimmen.")
@@ -122,6 +125,47 @@ nonisolated enum SpeechModelID: String, CaseIterable, Codable, Identifiable, Sen
     /// Hugging-Face-Repo für geschützte Modelle (Zugriffsprüfung).
     func gatedRepo(language: SpeechLanguage) -> String? {
         self == .phonon40m ? "gradium/phonon-40m-\(language.rawValue)" : nil
+    }
+}
+
+/// Tempo gegenüber dem Abspielen, in Stufen: Genaue Faktoren gälten nur für einen bestimmten Chip.
+nonisolated enum SpeechSpeed: Int, Sendable, CaseIterable {
+    case veryFast, fast, aboveRealtime, realtime, underRealtime
+
+    var title: String {
+        switch self {
+        case .veryFast: L("Sehr schnell")
+        case .fast: L("Schnell")
+        case .aboveRealtime: L("Über Echtzeit")
+        case .realtime: L("Echtzeit")
+        case .underRealtime: L("Unter Echtzeit")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .veryFast: "bolt.fill"
+        case .fast: "hare"
+        case .aboveRealtime: "gauge.with.dots.needle.67percent"
+        case .realtime: "clock"
+        case .underRealtime: "tortoise"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .veryFast: L("Um ein Vielfaches schneller als das Abspielen.")
+        case .fast: L("Deutlich schneller als das Abspielen.")
+        case .aboveRealtime: L("Schneller als das Abspielen, mit etwas Vorlauf ohne Pausen.")
+        case .realtime: L("Etwa so schnell wie das Abspielen.")
+        case .underRealtime: L("Auf diesem Mac langsamer als das Abspielen: Es kann stocken.")
+        }
+    }
+
+    /// Hat dieser Mac das Modell langsamer als Echtzeit gemessen, zählt die Messung.
+    static func shown(_ typical: SpeechSpeed, measuredFactor: Double?) -> SpeechSpeed {
+        guard let measuredFactor, measuredFactor < 1 else { return typical }
+        return .underRealtime
     }
 }
 
@@ -180,6 +224,22 @@ nonisolated enum SpeechModelPaths {
         try Data("{\"version\":\"\(version)\"}".utf8).write(to: marker(directory), options: .atomic)
     }
 
+    /// Fassung von Supertonic mit festen Längen und 6-Bit-Gewichten: läuft fast ganz auf der Neural Engine.
+    static let supertonicNeuralEngine = "ane-" + Supertonic3Quantization.int6.rawValue
+
+    /// Die Fassung, die im Ordner liegt. Ältere Installationen haben teils nur die ursprüngliche; sie sprechen
+    /// damit weiter, statt beim ersten Satz ungefragt nachzuladen.
+    static func supertonicVariant(in directory: URL) -> Supertonic3VectorEstimator {
+        hasSupertonicForNeuralEngine(in: directory) ? .aneBucketed(.int6) : .fp16Dynamic
+    }
+
+    static func hasSupertonicForNeuralEngine(in directory: URL) -> Bool {
+        let folder = directory.appendingPathComponent(Repo.supertonic3.folderName, isDirectory: true)
+        return ModelNames.Supertonic3.requiredFiles(veVariant: supertonicNeuralEngine).allSatisfy {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+        }
+    }
+
     static func directories(for model: SpeechModelID, language: SpeechLanguage?) -> [URL] {
         switch model {
         case .supertonic3: [supertonic]
@@ -233,8 +293,10 @@ final class SpeechModelStore: ObservableObject {
     /// Zustand je Modell und (bei Sprachpaketen) Sprache: Schlüssel „model“ bzw. „model/de“.
     @Published private(set) var states: [String: SpeechModelState] = [:]
     /// Gemessener Echtzeitfaktor je Engine (über 1 = schneller als Abspielen).
-    @Published var realtimeFactors: [String: Double] = UserDefaults.standard.dictionary(forKey: "speechRealtimeFactors") as? [String: Double] ?? [:] {
-        didSet { UserDefaults.standard.set(realtimeFactors, forKey: "speechRealtimeFactors") }
+    /// Eigener Schlüssel: Unter dem früheren stehen auch Werte, die das Laden mitgemessen haben.
+    private static let factorsKey = "speechSpeedFactors"
+    @Published var realtimeFactors: [String: Double] = UserDefaults.standard.dictionary(forKey: factorsKey) as? [String: Double] ?? [:] {
+        didSet { UserDefaults.standard.set(realtimeFactors, forKey: Self.factorsKey) }
     }
     private var tasks: [String: Task<Void, Never>] = [:]
 
@@ -266,7 +328,7 @@ final class SpeechModelStore: ObservableObject {
                 }
                 self?.states[key] = nil
                 if SpeechModelID.speaking.contains(model) {
-                    for language in language.map({ [$0] }) ?? model.languages { SpeechEngineHost.shared.prewarm(language, settings: ReadAloudController.shared.settings) }
+                    for language in language.map({ [$0] }) ?? model.languages { SpeechEngineHost.shared.prewarm(language, settings: ReadAloudController.shared.settings, isSpeculative: false) }
                 }
             } catch is CancellationError {
                 self?.states[key] = nil
@@ -301,34 +363,6 @@ final class SpeechModelStore: ObservableObject {
         refresh()
     }
 
-    /// Liegt das Modell schon in einer anderen App auf diesem Mac?
-    func isOnThisMac(_ model: SpeechModelID, language: SpeechLanguage? = nil) -> Bool {
-        SpeechModelSources.find(model, language: language) != nil
-    }
-
-    /// Einmal nach dem Einschalten: Was andere Apps schon geladen haben, steht sofort bereit. Danach nie
-    /// wieder von selbst – gelöscht bleibt gelöscht.
-    func adoptLocalModels(speaking: Bool, transcription: Bool, language: SpeechLanguage) {
-        // Der Merker liegt bei den Modellen im Datenordner: Test- und Demo-Starts teilen sich die
-        // UserDefaults mit der echten App und hätten ihn dort für den Nutzer verbraucht.
-        func firstTime(_ name: String) -> Bool {
-            let marker = SpeechModelPaths.root.appendingPathComponent(".adopted-" + name)
-            guard !FileManager.default.fileExists(atPath: marker.path) else { return false }
-            try? FileManager.default.createDirectory(at: SpeechModelPaths.root, withIntermediateDirectories: true)
-            return FileManager.default.createFile(atPath: marker.path, contents: nil)
-        }
-        if speaking, firstTime("voices") {
-            if !SpeechModelID.speaking.contains(where: { SpeechModelPaths.isInstalled($0) }) {
-                for (model, lang) in [(SpeechModelID.supertonic3, SpeechLanguage?.none), (.phonon40m, language)]
-                where isOnThisMac(model, language: lang) { install(model, language: lang) }
-            }
-        }
-        if transcription, firstTime("transcription") {
-            if !SpeechModelID.transcription.contains(where: { SpeechModelPaths.isInstalled($0) }),
-               let found = SpeechModelID.transcription.first(where: { isOnThisMac($0) }) { install(found) }
-        }
-    }
-
     func size(_ model: SpeechModelID) -> Int64 {
         SpeechModelPaths.directories(for: model, language: nil).reduce(0) { $0 + SpeechModelPaths.size(of: $1) }
     }
@@ -353,13 +387,6 @@ nonisolated enum SpeechModelInstaller {
     typealias Progress = @Sendable (Double, String) -> Void
 
     static func install(_ model: SpeechModelID, language: SpeechLanguage?, progress: @escaping Progress) async throws {
-        // Schon durch eine andere App geladen: übernehmen statt noch einmal laden.
-        if let source = SpeechModelSources.find(model, language: language) {
-            progress(0.1, L("Übernehme von diesem Mac …"))
-            try await adopt(model, language: language, from: source, progress)
-            progress(1, L("Fertig"))
-            return
-        }
         switch model {
         case .supertonic3:
             try await installSupertonic(progress)
@@ -405,41 +432,11 @@ nonisolated enum SpeechModelInstaller {
         progress(1, L("Fertig"))
     }
 
-    /// Übernimmt fertige Dateien einer anderen App. Auf demselben Laufwerk klont APFS sie – das
-    /// dauert einen Augenblick und belegt keinen zusätzlichen Platz.
-    private static func adopt(_ model: SpeechModelID, language: SpeechLanguage?, from source: URL, _ progress: @escaping Progress) async throws {
-        let fm = FileManager.default
-        guard let target = SpeechModelPaths.directories(for: model, language: language).first else { return }
-        try? fm.removeItem(at: target)
-        try fm.createDirectory(at: target, withIntermediateDirectories: true)
-        do {
-            switch model {
-            case .phonon40m:
-                let key = SpeechModelPaths.phononKey(model, language ?? .de)
-                let raw = target.appendingPathComponent("raw", isDirectory: true)
-                try fm.createDirectory(at: raw, withIntermediateDirectories: true)
-                for file in SpeechModelSources.phononFiles { try fm.copyItem(at: source.appendingPathComponent(file), to: raw.appendingPathComponent(file)) }
-                let ready = source.appendingPathComponent("coreml", isDirectory: true)
-                if fm.fileExists(atPath: ready.appendingPathComponent("bundle.json").path) {
-                    try fm.copyItem(at: ready, to: SpeechModelPaths.phononCoreML(key))
-                } else {
-                    try await exportPhonon(key, progress)
-                }
-            default:
-                try fm.copyItem(at: source, to: target.appendingPathComponent(source.lastPathComponent, isDirectory: true))
-            }
-            try SpeechModelPaths.writeMarker(target, version: "adopted")
-        } catch {
-            try? fm.removeItem(at: target)
-            throw error
-        }
-    }
-
     private static func installSupertonic(_ progress: @escaping Progress) async throws {
         let directory = SpeechModelPaths.supertonic
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         progress(0.02, L("Lade Supertonic 3 …"))
-        try await Supertonic3ResourceDownloader.ensureModels(directory: directory) { update in
+        try await Supertonic3ResourceDownloader.ensureModels(directory: directory, veVariant: SpeechModelPaths.supertonicNeuralEngine) { update in
             progress(0.02 + 0.8 * update.fractionCompleted, L("Lade Supertonic 3 …"))
         }
         for (index, voice) in Supertonic3Voice.allCases.enumerated() {
@@ -447,7 +444,7 @@ nonisolated enum SpeechModelInstaller {
             progress(0.82 + 0.17 * Double(index) / Double(Supertonic3Voice.allCases.count), L("Stimme \(voice.rawValue)"))
             try await Supertonic3ResourceDownloader.downloadVoiceStyle(voice, directory: directory)
         }
-        try SpeechModelPaths.writeMarker(directory, version: "fluidaudio-0.18.7")
+        try SpeechModelPaths.writeMarker(directory, version: "fluidaudio-0.18.7-" + SpeechModelPaths.supertonicNeuralEngine)
     }
 
     /// Phonon: Modell und Stimmen von Hugging Face laden, dann mit dem mitgelieferten Exporter
@@ -582,42 +579,5 @@ nonisolated enum PocketVoices {
 
     static func displayName(_ name: String) -> String {
         name == "juergen" ? "Jürgen" : name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
-}
-
-/// Sprachmodelle, die andere Apps schon auf diesen Mac geladen haben.
-nonisolated enum SpeechModelSources {
-    static let phononFiles = ["config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors", "voices", "voices.json"]
-
-    /// Test-Haken.
-    nonisolated(unsafe) static var baseOverride: URL?
-    private static var base: URL? {
-        if let baseOverride { return baseOverride }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-    }
-
-    static func find(_ model: SpeechModelID, language: SpeechLanguage?) -> URL? {
-        guard let base else { return nil }
-        let forge = base.appendingPathComponent("AudiobookForge/models", isDirectory: true)
-        let fluid = base.appendingPathComponent("FluidAudio/Models", isDirectory: true)
-        let folder: URL, needed: [String]
-        switch model {
-        case .supertonic3:
-            folder = forge.appendingPathComponent("supertonic-coreml/supertonic-3")
-            needed = ["Vocoder.mlmodelc", "TextEncoder_v2.mlmodelc", "DurationPredictor_v2.mlmodelc", "VectorEstimatorVariants", "tts.json", "unicode_indexer.json", "voice_styles"]
-        case .phonon40m:
-            folder = forge.appendingPathComponent("phonon/\((language ?? .de).rawValue)")
-            needed = phononFiles
-        case .parakeet, .parakeetUltra, .parakeetV2:
-            guard let version = SpeechModelPaths.parakeetFolder(model)?.version else { return nil }
-            folder = fluid.appendingPathComponent(AsrModels.defaultCacheDirectory(for: version).lastPathComponent)
-            needed = ["Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc", "parakeet_vocab.json"]
-        case .nemotron:
-            folder = fluid.appendingPathComponent("nemotron-multilingual/latin/1120ms")
-            needed = ["metadata.json", "encoder.mlmodelc", "tokenizer.json"]
-        case .phonon31m, .pocket, .kokoro, .appleSpeech:
-            return nil
-        }
-        return needed.allSatisfy { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) } ? folder : nil
     }
 }

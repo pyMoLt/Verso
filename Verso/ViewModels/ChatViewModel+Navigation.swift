@@ -82,7 +82,7 @@ enum AppOverlay: Equatable, Identifiable {
 extension ChatViewModel {
     /// Wechselt das Ziel im Fenster und merkt sich das vorherige für „Zurück“.
     func navigate(to target: AppRoute) {
-        guard target != route else { return }
+        guard target != route, !isSimplified || target.isAvailableWhenSimplified else { return }
         overlay = nil
         // Einstellungen → Einstellungen (anderer Reiter) ersetzt nur den Eintrag.
         if case .settings = target, case .settings = route {

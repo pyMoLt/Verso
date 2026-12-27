@@ -125,11 +125,11 @@ struct QuizCardView: View {
         } else {
             HStack {
                 TextField(L("Deine Antwort …"), text: $freeText, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
+                    .modifier(SettingsFieldStyle())
                     .lineLimit(1...4)
                     .onSubmit(submitFreeText)
                 Button(L("Antworten"), action: submitFreeText)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SoftActionButtonStyle(prominent: true))
                     .disabled(freeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

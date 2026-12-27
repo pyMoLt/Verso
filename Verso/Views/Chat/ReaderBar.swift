@@ -8,6 +8,7 @@ struct ReaderBar: View {
     var changeVoice: (SpeechVoice) -> Void = { _ in }
     var openSettings: () -> Void = {}
     @ObservedObject private var place = ReadAloudHighlighter.shared
+    @State private var showsVoices = false
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
@@ -54,7 +55,7 @@ struct ReaderBar: View {
                 Button { place.resumeFollowing() } label: { Label(L("Zur Stelle"), systemImage: "arrow.down.to.line").uiFont(size: 11.5, weight: .semibold, design: .rounded) }
                     .help(L("Zum gerade gelesenen Satz scrollen und wieder mitlaufen"))
             }
-            voiceMenu
+            voiceButton
 
             Button { controller.stop() } label: { Image(systemName: "xmark") }
                 .help(L("Vorlesen beenden"))
@@ -73,37 +74,30 @@ struct ReaderBar: View {
         .accessibilityLabel(L("Vorlesen"))
     }
 
-    private var voiceMenu: some View {
-        let language = controller.currentLanguage
-        let current = SpeechEngineHost.shared.voice(for: language, settings: controller.settings)
-        return Menu {
-            let voices = SpeechEngineHost.shared.voices(language)
-            ForEach(SpeechEngineID.allCases) { engine in
-                let group = voices.filter { $0.engine == engine }
-                if !group.isEmpty {
-                    Section(engine.title) {
-                        ForEach(group.prefix(24)) { voice in
-                            Button { changeVoice(voice) } label: {
-                                if voice.id == current?.id { Label(voice.displayName, systemImage: "checkmark") } else { Text(voice.displayName) }
-                            }
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button(L("Alle Stimmen und Modelle …"), action: openSettings)
-        } label: {
+    private var voiceButton: some View {
+        let language = controller.currentLanguage, current = controller.currentVoice
+        return Button { showsVoices.toggle() } label: {
             HStack(spacing: 4) {
                 Image(systemName: "person.wave.2")
-                Text(current?.displayName.components(separatedBy: " (").first ?? "").lineLimit(1)
+                Text(current?.shortName ?? "").lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").uiFont(size: 8, weight: .bold).foregroundStyle(.secondary)
             }
             .uiFont(size: 11.5, weight: .semibold, design: .rounded)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
         .fixedSize()
+        .popover(isPresented: $showsVoices, arrowEdge: .top) {
+            VoicePicker(language: language, current: current) { voice in
+                showsVoices = false
+                changeVoice(voice)
+            } openSettings: {
+                showsVoices = false
+                openSettings()
+            }
+        }
         .help(L("Stimme für \(language.title)"))
         .accessibilityLabel(L("Stimme für \(language.title)"))
+        .accessibilityValue(current?.shortName ?? "")
     }
 
     static func clock(_ seconds: Double) -> String {

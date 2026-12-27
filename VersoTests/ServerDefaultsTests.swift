@@ -150,6 +150,7 @@ final class ServerDefaultsTests: XCTestCase {
         XCTAssertEqual(ScriptedServer.asked, ["haupt.scripted.test/gross"], "Standard: derselbe Server wie das Hauptmodell")
 
         vm.backgroundProfileID = helper.id
+        vm.backgroundModelSource = .otherEndpoint
         helper.backgroundJobModel = "klein"
         vm.profiles = [main, helper]
         ScriptedServer.replies = [.text("b"), .text("c")]
@@ -168,6 +169,7 @@ final class ServerDefaultsTests: XCTestCase {
 
         vm.deleteProfile(id: helper.id)
         XCTAssertNil(vm.backgroundProfileID)
+        XCTAssertEqual(vm.backgroundModelSource, .sameEndpoint)
     }
 
     func testRerankerFollowsChoice() {

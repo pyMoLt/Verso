@@ -65,11 +65,13 @@ struct GlossaryView: View {
                 Text(entries.count == 1 ? L("1 Begriff") : L("\(entries.count) Begriffe"))
                     .uiFont(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(L("Fertig")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Fertig")) { closeOverlay?() }
+                    .buttonStyle(SoftActionButtonStyle(prominent: true))
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(DS.Space.l)
-        .frame(width: 560)
+        .frame(maxWidth: 560)
     }
 
     private func row(_ entry: GlossaryEntry) -> some View {

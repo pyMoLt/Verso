@@ -25,6 +25,46 @@ final class PageGalleryTests: XCTestCase {
         return result
     }
 
+    /// Seltenere Zustände der Einstellungen: mehrere Server mit langen Namen, lokale Modelle, eigene Werkzeuge.
+    private func states(_ vm: ChatViewModel) -> [Page] {
+        func open(_ tab: SettingsTab, _ change: @escaping (ChatViewModel) -> Void) -> (ChatViewModel) -> Void {
+            { change($0); $0.openSettings(tab: tab.rawValue) }
+        }
+        return [
+            Page(name: "set-server-viele", open: open(.serverAndAI) { vm in
+                var long = EndpointProfile(name: "Universitätsrechenzentrum mit sehr langem Namen", baseURL: "https://sprachmodelle.rechenzentrum.beispiel-universitaet.de/openai/v1", apiKey: "geheim", model: "organisation/Ein-sehr-langer-Modellname-235B-A22B-Instruct-2507-8bit", params: ModelParams())
+                long.isRemote = true
+                var omlx = EndpointProfile(name: "oMLX", baseURL: "http://127.0.0.1:8000", apiKey: "", model: "Qwen3.5-9B-8bit", params: ModelParams(temperature: 0.7))
+                omlx.provider = .omlx
+                vm.profiles += [long, omlx]; vm.activeProfileID = omlx.id; vm.fallbackProfileID = long.id
+                vm.backgroundModelSource = .otherEndpoint; vm.backgroundProfileID = long.id
+                vm.research.rerankerPlace = .server
+            }),
+            Page(name: "set-server-lokal", open: open(.serverAndAI) { vm in
+                vm.backgroundModelSource = .onDevice; vm.localBackgroundModelID = LocalBackgroundModelID.allCases.first
+                vm.research.rerankerPlace = .mac; vm.research.localReranker = .multilingualSmall
+            }),
+            Page(name: "set-energie-limit", open: open(.energy) { vm in
+                vm.energy.energyMode = .saver; vm.energy.omlxPowerLimitMode = .always; vm.energy.saverPowerBudget = .quiet
+                vm.energy.hardwareMemoryTier = .gb64; vm.energy.manualTTSWorkers = 3
+            }),
+            Page(name: "set-recherche-viele", open: open(.search) { vm in
+                vm.searchEnabled = true
+                vm.searxngServers = [SearXNGServer(name: "Zuhause", url: "http://192.168.178.20:8082", location: .local),
+                                     SearXNGServer(name: "Suchserver mit einem sehr langen Namen", url: "https://suche.rechenzentrum.beispiel-universitaet.de/searxng/instanz", location: .remote)]
+            }),
+            Page(name: "set-werkzeuge-mcp", open: open(.toolsAndMCP) { vm in
+                var files = MCPServerConfig(name: "Dateien"); files.command = "npx"
+                files.arguments = ["-y", "@modelcontextprotocol/server-filesystem", "~/Dokumente/Universität/Semester 5"]
+                var notes = MCPServerConfig(name: "Notizen und Wissensdatenbank der Lerngruppe"); notes.transport = .http; notes.url = "https://notizen.beispiel.de/mcp"
+                vm.mcpServers = [files, notes]
+                vm.downloadAllowedDomains = ["api.open-meteo.com", "raw.githubusercontent.com"]; vm.htmlLibraryDomains = ["cdn.jsdelivr.net"]
+            }),
+            Page(name: "set-schlicht-darstellung", open: open(.appearance) { $0.interfaceMode = .simplified; $0.simplifiedChatMode = .temporary }),
+            Page(name: "set-schlicht-lernen", open: open(.learning) { _ in }), Page(name: "set-schlicht-overlay", open: open(.overlay) { _ in }),
+        ]
+    }
+
     func testAllPages() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["VERSO_GALLERY_DIR"] else { throw XCTSkip("VERSO_GALLERY_DIR nicht gesetzt") }
@@ -37,8 +77,10 @@ final class PageGalleryTests: XCTestCase {
         let size = (env["VERSO_GALLERY_SIZE"] ?? "1080x1300").split(separator: "x").compactMap { Double($0) }
         let only = env["VERSO_GALLERY_ONLY"].map { $0.split(separator: ",").map(String.init) }
         vm.appTheme = dark ? "dark" : "light"
+        if env["VERSO_GALLERY_SIMPLE"] != nil { vm.interfaceMode = .simplified }
+        if env["VERSO_GALLERY_OPEN"] != nil { openSections() }
         if let scale = env["VERSO_GALLERY_SCALE"].flatMap(Double.init) { vm.chatFontSize = scale }
-        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size[0], height: size[1]),
+        let window = TallWindow(contentRect: NSRect(x: 40, y: 40, width: size[0], height: size[1]),
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -48,7 +90,7 @@ final class PageGalleryTests: XCTestCase {
         defer { window.close() }
         try await Task.sleep(nanoseconds: 2_000_000_000)
         let next = dir + "/next"
-        for page in (demo ? GalleryDemo.pages(vm).map { Page(name: $0.0, open: $0.1) } : pages(vm)) where only?.contains(where: { page.name.hasPrefix($0) }) ?? true {
+        for page in (demo ? GalleryDemo.pages(vm).map { Page(name: $0.0, open: $0.1) } : env["VERSO_GALLERY_STATES"] != nil ? states(vm) : pages(vm)) where only?.contains(where: { page.name.hasPrefix($0) }) ?? true {
             page.open(vm)
             if page.name == "trash-cards" {
                 window.contentView = NSHostingView(rootView: ArchiveBrowserView(viewModel: vm, mode: .trash, section: .cards, initialCard: vm.trashedCards.first?.id))
@@ -66,7 +108,7 @@ final class PageGalleryTests: XCTestCase {
                 try "sicht \(scroll.documentVisibleRect) dok \(scroll.documentView?.frame ?? .zero)\n\(tree(scroll, 0))".write(toFile: dir + "/lage-\(page.name).txt", atomically: true, encoding: .utf8)
             }
             // Lange Seiten: mehrere Ausschnitte, bis das Ende erreicht ist.
-            for part in 0..<6 {
+            for part in 0..<12 {
                 try "\(window.windowNumber) \(page.name)\(part == 0 ? "" : "-\(part)")".write(toFile: next, atomically: true, encoding: .utf8)
                 let deadline = Date().addingTimeInterval(20)
                 while FileManager.default.fileExists(atPath: next), Date() < deadline { try await Task.sleep(nanoseconds: 60_000_000) }
@@ -74,6 +116,19 @@ final class PageGalleryTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 350_000_000)
             }
         }
+    }
+
+    /// Fenster, das höher sein darf als der Bildschirm: eine ganze Seite in einem Bild.
+    private final class TallWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    /// Klappt alle Bereiche auf, ohne etwas zu speichern.
+    private func openSections() {
+        let titles = SettingsSearchIndex.entries.flatMap { [$0.title, $0.section].compactMap { $0 } }
+        var values = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        for title in Set(titles) { values["settingsSection." + L(dynamic: title)] = true }
+        UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
     }
 
     private func scrollToTop(_ window: NSWindow) {
@@ -85,7 +140,7 @@ final class PageGalleryTests: XCTestCase {
     private func largestScroll(_ window: NSWindow) -> NSScrollView? {
         var best: NSScrollView?
         func walk(_ view: NSView) {
-            if let scroll = view as? NSScrollView, scroll.frame.width > 400, scroll.frame.height > (best?.frame.height ?? 300) { best = scroll }
+            if let scroll = view as? NSScrollView, scroll.frame.width > 300, scroll.frame.height > (best?.frame.height ?? 300) { best = scroll }
             view.subviews.forEach(walk)
         }
         if let content = window.contentView { walk(content) }
@@ -137,6 +192,25 @@ final class MiniWindowSnapshotTests: XCTestCase {
 final class MenuBarTests: XCTestCase {
     private func make(_ vm: ChatViewModel) -> MenuBarController {
         MenuBarController(viewModel: vm, actions: .init(showMainWindow: {}, isMainWindowVisible: { false }, toggleMainWindow: {}, screenshotToMainWindow: {}, explainSelection: {}))
+    }
+
+    /// Der Klick auf das Symbol kommt zuerst als Klick außerhalb an: Er schließt, und dabei bleibt es.
+    func testSecondClickClosesOverviewForGood() async throws {
+        let vm = ChatViewModel()
+        (vm.interfaceMode, vm.menuBarClick) = (.full, .overview)
+        let controller = make(vm), click = NSSelectorFromString("clicked")
+        controller.perform(click)
+        XCTAssertTrue(controller.isOverviewVisible)
+        controller.closeForOutsideClick()
+        controller.perform(click)
+        XCTAssertFalse(controller.isOverviewVisible)
+        controller.perform(click)
+        XCTAssertTrue(controller.isOverviewVisible, "Der nächste Klick öffnet wieder")
+        controller.closeForOutsideClick()
+        try await Task.sleep(nanoseconds: 700_000_000)
+        controller.perform(click)
+        XCTAssertTrue(controller.isOverviewVisible, "Ein Klick daneben hält den nächsten auf das Symbol nicht auf")
+        controller.hideOverview()
     }
 
     func testMenuOffersEverything() {
@@ -213,6 +287,22 @@ final class ReaderBarSnapshotTests: XCTestCase {
     func testBar() async throws {
         let bar = VStack(spacing: 20) { ReaderBar(controller: .shared).frame(width: 720); ReaderBar(controller: .shared).frame(width: 420) }
         try await SnapshotWindow.show(bar.padding(30), size: NSSize(width: 800, height: 170), wait: 1)
+    }
+
+    /// Stimmen-Menü der Leiste, mit und ohne große Schrift (Modelle aus VERSO_DATA_DIR).
+    func testVoicePicker() async throws {
+        await AppleVoiceCache.shared.load()
+        let language = Loc.current
+        defer { Loc.current = language }
+        Loc.current = .german
+        let voice = SpeechEngineHost.shared.voice(for: .de, settings: ReadAloudSettings())
+        func picker(_ scale: Double) -> some View {
+            VoicePicker(language: .de, current: voice, choose: { _ in }, openSettings: {})
+                .environment(\.uiScale, scale)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial))
+        }
+        try await SnapshotWindow.show(HStack(alignment: .top, spacing: 24) { picker(1); picker(1.5) }.padding(30), size: NSSize(width: 780, height: 700),
+                                      dark: ProcessInfo.processInfo.environment["VERSO_GALLERY_DARK"] != nil, wait: 1.5)
     }
 
     /// Hauptfenster und Mini-Fenster zeigen dieselbe Antwort: Beide bekommen die Markierung.

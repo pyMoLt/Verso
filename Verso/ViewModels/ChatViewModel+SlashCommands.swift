@@ -41,7 +41,7 @@ extension ChatViewModel {
                 guard let self,
                       let url = URL(string: arg.trimmingCharacters(in: .whitespacesAndNewlines)),
                       YouTubeTranscriptService.videoID(from: url) != nil else {
-                    self?.addSystemMessage(text: L("Ungültige YouTube-URL – z.B. `/youtube https://www.youtube.com/watch?v=…` (oder einfach die URL direkt senden)."))
+                    self?.addSystemMessage(text: L("Ungültige YouTube-URL – z. B. `/youtube https://www.youtube.com/watch?v=…` (oder einfach die URL direkt senden)."))
                     return
                 }
                 self.importYouTubeTranscript(from: url)
@@ -76,7 +76,7 @@ extension ChatViewModel {
             id: "search", aliases: ["web", "w"], description: "Gezielt im Web recherchieren (mit Belegen)", paramHint: "<Thema>",
             action: { [weak self] arg in
                 guard self?.searchEnabled == true else {
-                    self?.addSystemMessage(text: L("Die Web-Recherche ist ausgeschaltet – einschalten unter Einstellungen → Funktionen."))
+                    self?.addSystemMessage(text: L("Die Web-Recherche ist ausgeschaltet – einschalten unter Einstellungen → Recherche."))
                     return
                 }
                 self?.sendSlashPrompt(arg, usage: "/search <Thema>") {
@@ -541,22 +541,22 @@ Antworte NUR mit der Zusammenfassung, ohne Einleitung:
 
 enum SlashCommandHelpers {
     /// Ordnet ein `/settings`-Argument (case-insensitive, deutsch oder englisch) einer Tab-ID zu,
-    /// wie sie SettingsView intern verwendet ("Endpoints", "Model", "Learning", ...).
+    /// wie sie SettingsView intern verwendet ("ServerAndAI", "Learning", ...).
     static func settingsTabID(for arg: String) -> String {
         let key = arg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let map: [String: String] = [
-            "endpoint": "Endpoints", "endpoints": "Endpoints", "endpunkte": "Endpoints",
-            "model": "Model", "modell": "Model",
+            "endpoint": "ServerAndAI", "endpoints": "ServerAndAI", "endpunkte": "ServerAndAI", "server": "ServerAndAI",
+            "model": "ServerAndAI", "modell": "ServerAndAI", "energie": "Energy", "energy": "Energy", "leistung": "Energy",
             "learning": "Learning", "lernmodus": "Learning",
             "search": "Search", "websuche": "Search", "suche": "Search",
             "hotkeys": "Hotkeys", "tasten": "Hotkeys",
-            "tools": "Tools", "werkzeuge": "Tools",
-            "features": "Features", "funktionen": "Features",
-            "mcp": "MCP",
-            "advanced": "Advanced", "erweitert": "Advanced",
+            "tools": "ToolsAndMCP", "werkzeuge": "ToolsAndMCP",
+            "features": "ToolsAndMCP", "funktionen": "ToolsAndMCP",
+            "mcp": "ToolsAndMCP",
+            "advanced": "AdvancedAndData", "erweitert": "AdvancedAndData", "daten": "AdvancedAndData", "data": "AdvancedAndData",
             "appearance": "Appearance", "erscheinungsbild": "Appearance", "theme": "Appearance",
             "experimental": "Experimental"
         ]
-        return map[key] ?? "Endpoints"
+        return map[key] ?? "ServerAndAI"
     }
 }

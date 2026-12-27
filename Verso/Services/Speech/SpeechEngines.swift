@@ -21,7 +21,7 @@ enum SpeechEngineError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notInstalled(let name): L("\(name) ist noch nicht geladen. Lade es unter Einstellungen → Modelle → Vorlesen.")
+        case .notInstalled(let name): L("\(name) ist noch nicht geladen. Lade es unter Einstellungen → Vorlesen.")
         case .noVoice: L("Für diese Sprache ist keine Stimme installiert.")
         case .failed(let reason): L("Vorlesen fehlgeschlagen: \(reason)")
         }
@@ -43,14 +43,18 @@ actor AppleSpeechEngine: SpeechEngine {
         return (isNovelty ? 200 : robotic ? 100 : 0) + tiny - quality * 10 - (isSystemDefault ? 5 : 0)
     }
 
-    /// Installierte Stimmen einer Sprache, beste zuerst.
-    nonisolated static func voices(_ language: SpeechLanguage) -> [SpeechVoice] {
+    /// Installierte Stimmen einer Sprache, beste zuerst. Kommt sofort aus dem Speicher und ist leer, bis
+    /// `AppleVoiceCache` fertig geladen hat.
+    nonisolated static func voices(_ language: SpeechLanguage) -> [SpeechVoice] { AppleVoiceCache.shared.voices(language) }
+
+    /// Aus der Stimmenliste von macOS ausgesucht und sortiert.
+    fileprivate nonisolated static func ranked(_ all: [AVSpeechSynthesisVoice], _ language: SpeechLanguage) -> [SpeechVoice] {
         let standard = AVSpeechSynthesisVoice(language: language.systemLocale)?.identifier
         func voiceRank(_ voice: AVSpeechSynthesisVoice) -> Int {
             rank(isNovelty: voice.voiceTraits.contains(.isNoveltyVoice), identifier: voice.identifier,
                  quality: voice.quality.rawValue, isSystemDefault: voice.identifier == standard)
         }
-        return AVSpeechSynthesisVoice.speechVoices()
+        return all
             .filter { $0.language.hasPrefix(language.localePrefix) }
             .map { (voice: $0, rank: voiceRank($0)) }
             .sorted { ($0.rank, $0.voice.name) < ($1.rank, $1.voice.name) }
@@ -84,6 +88,68 @@ actor AppleSpeechEngine: SpeechEngine {
     }
 
     func unload() async {}
+}
+
+extension Notification.Name {
+    /// Die Stimmen von macOS sind geladen oder haben sich geändert.
+    nonisolated static let appleVoicesChanged = Notification.Name("AppleVoicesChanged")
+}
+
+/// Stimmen von macOS im Speicher. Die Abfrage beim System kann mehrere Sekunden dauern, deshalb läuft sie
+/// einmal im Hintergrund und nur dann erneut, wenn macOS geänderte Stimmen meldet.
+nonisolated final class AppleVoiceCache: @unchecked Sendable {
+    static let shared = AppleVoiceCache()
+
+    private let lock = NSLock()
+    private var voices: [SpeechLanguage: [SpeechVoice]]?
+    private var loading: Task<Void, Never>?
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.reload()
+        }
+    }
+
+    /// Sofort, was bekannt ist. Beim ersten Mal stößt das die Abfrage an.
+    func voices(_ language: SpeechLanguage) -> [SpeechVoice] {
+        if let known = lock.withLock({ voices }) { return known[language] ?? [] }
+        _ = request()
+        return []
+    }
+
+    /// Wartet, bis die Stimmen da sind.
+    func load() async {
+        if lock.withLock({ voices != nil }) { return }
+        await request().value
+    }
+
+    private func request() -> Task<Void, Never> {
+        lock.withLock {
+            if let loading { return loading }
+            let task = Task.detached(priority: .utility) { [weak self] in
+                let all = AVSpeechSynthesisVoice.speechVoices()
+                var found: [SpeechLanguage: [SpeechVoice]] = [:]
+                for language in SpeechLanguage.allCases { found[language] = AppleSpeechEngine.ranked(all, language) }
+                self?.store(found)
+            }
+            loading = task
+            return task
+        }
+    }
+
+    private func store(_ found: [SpeechLanguage: [SpeechVoice]]) {
+        let isNew = lock.withLock {
+            defer { voices = found; loading = nil }
+            return voices != found
+        }
+        if isNew { NotificationCenter.default.post(name: .appleVoicesChanged, object: nil) }
+    }
+
+    /// Bis die neue Liste da ist, gilt die alte.
+    private func reload() {
+        guard lock.withLock({ voices != nil }) else { return }
+        _ = request()
+    }
 }
 
 /// Sammelt Puffer und Wort-Markierungen von `AVSpeechSynthesizer.write`.
@@ -132,8 +198,12 @@ private nonisolated final class AppleSpeechCollector: @unchecked Sendable {
 
 actor SupertonicEngine: SpeechEngine {
     nonisolated let id: SpeechEngineID = .supertonic3
-    private var manager: Supertonic3Manager?
+    /// Fertig geladene Instanzen, die gerade nichts zu tun haben. Eine Instanz spricht immer nur einen Satz;
+    /// für mehrere Sätze zugleich gibt es mehrere.
+    private var idle: [Supertonic3Manager] = []
     private var styles: [String: Supertonic3VoiceStyle] = [:]
+    /// Steigt beim Entladen: Instanzen von davor kommen nicht zurück in den Vorrat.
+    private var epoch = 0
 
     nonisolated static let speakers: [(id: String, name: String, female: Bool)] = [
         ("F1", "Clara", true), ("M1", "Henrik", false), ("F2", "Hannah", true), ("M2", "Jakob", false),
@@ -148,12 +218,30 @@ actor SupertonicEngine: SpeechEngine {
     func synthesize(_ text: String, voice: String, language: SpeechLanguage, speed: Double) async throws -> SynthesizedAudio {
         let directory = SpeechModelPaths.supertonic
         guard SpeechModelPaths.isInstalled(directory) else { throw SpeechEngineError.notInstalled("Supertonic 3") }
-        if manager == nil {
-            let manager = Supertonic3Manager(directory: directory, computeUnits: .cpuAndNeuralEngine)
-            try await manager.initialize()
-            self.manager = manager
+        let began = epoch
+        let manager = try await borrow(from: directory)
+        do {
+            let audio = try await speak(text, voice: voice, language: language, with: manager, directory: directory)
+            await giveBack(manager, from: began)
+            return audio
+        } catch {
+            await giveBack(manager, from: began)
+            throw error
         }
-        guard let manager else { throw SpeechEngineError.notInstalled("Supertonic 3") }
+    }
+
+    private func borrow(from directory: URL) async throws -> Supertonic3Manager {
+        if let free = idle.popLast() { return free }
+        let manager = Supertonic3Manager(directory: directory, computeUnits: .cpuAndNeuralEngine, vectorEstimator: SpeechModelPaths.supertonicVariant(in: directory))
+        try await manager.initialize()
+        return manager
+    }
+
+    private func giveBack(_ manager: Supertonic3Manager, from began: Int) async {
+        if began == epoch, idle.count < PressureGate.workers(EnergyState.profile.ttsWorkers) { idle.append(manager) } else { await manager.cleanup() }
+    }
+
+    private func speak(_ text: String, voice: String, language: SpeechLanguage, with manager: Supertonic3Manager, directory: URL) async throws -> SynthesizedAudio {
         let style: Supertonic3VoiceStyle
         if let cached = styles[voice] {
             style = cached
@@ -169,9 +257,11 @@ actor SupertonicEngine: SpeechEngine {
     }
 
     func unload() async {
-        await manager?.cleanup()
-        manager = nil
+        epoch += 1
+        let released = idle
+        idle = []
         styles.removeAll()
+        for manager in released { await manager.cleanup() }
     }
 }
 
@@ -202,7 +292,7 @@ actor PocketEngine: SpeechEngine {
             managers[language] = manager
         }
         let result = try await manager.synthesizeDetailed(text: text, voice: voice)
-        return SynthesizedAudio(samples: result.samples, sampleRate: 24_000, wordStarts: nil)
+        return SynthesizedAudio(samples: AudioTrim.trimSilence(result.samples, sampleRate: 24_000), sampleRate: 24_000, wordStarts: nil)
     }
 
     func unload() async {
@@ -297,7 +387,7 @@ actor PhononEngine: SpeechEngine {
             try await phonon.setVoice(match)
         }
         let samples = try await phonon.synthesize(text)
-        return SynthesizedAudio(samples: samples, sampleRate: Phonon.sampleRate, wordStarts: nil)
+        return SynthesizedAudio(samples: AudioTrim.trimSilence(samples, sampleRate: Int(Phonon.sampleRate)), sampleRate: Phonon.sampleRate, wordStarts: nil)
     }
 
     func unload() async { loaded.removeAll() }
@@ -306,6 +396,8 @@ actor PhononEngine: SpeechEngine {
 // MARK: Stille kürzen
 
 nonisolated enum AudioTrim {
+    /// Kürzt lange Stille am Anfang und Ende. An jeder Schnittkante blendet der Ton weich ein oder aus: Ein
+    /// harter Schnitt knackt und nimmt leisen Konsonanten den Ansatz.
     static func trimSilence(_ samples: [Float], sampleRate: Int, thresholdDB: Float = -48, keepSeconds: Double = 0.08) -> [Float] {
         guard !samples.isEmpty else { return samples }
         let threshold = powf(10, thresholdDB / 20)
@@ -325,11 +417,35 @@ nonisolated enum AudioTrim {
         }
         guard let first = firstLoud, let last = lastLoud else { return samples }
         let keep = Int(Double(sampleRate) * keepSeconds)
-        return Array(samples[max(0, first - keep)..<min(samples.count, last + keep)])
+        let start = max(0, first - keep), end = min(samples.count, last + keep)
+        var result = Array(samples[start..<end])
+        if start > 0 { fade(&result, seconds: 0.010, sampleRate: sampleRate, isIn: true) }
+        if end < samples.count { fade(&result, seconds: 0.015, sampleRate: sampleRate, isIn: false) }
+        return result
+    }
+
+    /// Blende als halbe Kosinuswelle, höchstens ein Viertel des Tons lang.
+    private static func fade(_ samples: inout [Float], seconds: Double, sampleRate: Int, isIn: Bool) {
+        let length = min(Int(Double(sampleRate) * seconds), samples.count / 4)
+        for step in 0..<length {
+            let gain = 0.5 * (1 - cosf(.pi * Float(step) / Float(length)))
+            samples[isIn ? step : samples.count - 1 - step] *= gain
+        }
     }
 }
 
 // MARK: - Engines verwalten (Laden, Entladen, Stimmen)
+
+/// Misst nur Sätze, die mit geladenem Modell beginnen. Beim ersten Satz lädt es noch, und beim allerersten richtet
+/// macOS die Neural Engine ein: Gemessen wäre jedes Modell zu langsam und verlöre seinen Platz als Standardstimme.
+nonisolated struct SpeechSpeedMeter {
+    private var loaded: Set<SpeechEngineID> = []
+
+    /// Ob der jetzt beginnende Satz zählt.
+    func begin(_ engine: SpeechEngineID) -> Bool { loaded.contains(engine) }
+    mutating func finished(_ engine: SpeechEngineID) { loaded.insert(engine) }
+    mutating func unloaded(_ engine: SpeechEngineID) { loaded.remove(engine) }
+}
 
 @MainActor
 final class SpeechEngineHost {
@@ -342,17 +458,16 @@ final class SpeechEngineHost {
     private let phonon40 = PhononEngine(id: .phonon40m)
     private let phonon31 = PhononEngine(id: .phonon31m)
     private var idleTimer: Timer?
-    private var memoryPressure: DispatchSourceMemoryPressure?
     var unloadPolicy: ModelUnloadPolicy = .afterIdle
 
-    private init() {
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.unloadAll() }
-        }
-        source.resume()
-        memoryPressure = source
+    /// Nur Tests: feste Stimme und erfundener Ton statt echter Modelle.
+    struct Stub {
+        var voice: SpeechVoice
+        var synthesize: @Sendable (String) async throws -> SynthesizedAudio
     }
+    var stub: Stub?
+
+    private init() {}
 
     func engine(_ id: SpeechEngineID) -> any SpeechEngine {
         switch id {
@@ -379,6 +494,7 @@ final class SpeechEngineHost {
 
     /// Gewählte Stimme oder die beste installierte (langsame Engines nicht als Standard).
     func voice(for language: SpeechLanguage, settings: ReadAloudSettings) -> SpeechVoice? {
+        if let stub { return stub.voice }
         let all = voices(language)
         if let chosen = settings.voices[language.rawValue], let match = all.first(where: { $0.id == chosen }) {
             return match
@@ -389,12 +505,13 @@ final class SpeechEngineHost {
 
     func synthesize(_ text: String, voice: SpeechVoice, speed: Double) async throws -> SynthesizedAudio {
         idleTimer?.invalidate()
+        if let stub { return try await stub.synthesize(text) }
         let engine = engine(voice.engine)
-        let start = Date()
+        let start = Date(), counts = meter.begin(voice.engine)
         let audio = try await engine.synthesize(text, voice: voice.name, language: voice.language, speed: speed)
         let elapsed = Date().timeIntervalSince(start)
-        if elapsed > 0.05, audio.duration > 0.5 {
-            // Tempo-Messung: gleitender Wert, damit ein langsamer erster Satz (Laden) nicht dauerhaft zählt.
+        meter.finished(voice.engine)
+        if counts, elapsed > 0.05, audio.duration > 0.5 {
             let factor = audio.duration / elapsed
             let store = SpeechModelStore.shared
             let previous = store.realtimeFactors[voice.engine.rawValue]
@@ -403,12 +520,17 @@ final class SpeechEngineHost {
         return audio
     }
 
+    /// Welche Sätze für die Tempo-Messung zählen.
+    private var meter = SpeechSpeedMeter()
+
     /// Schon geladene Stimmen (Engine und Sprache).
     private var warm: Set<String> = []
 
     /// Lädt die Stimme vor, damit der erste Satz nicht darauf wartet. Beim allerersten Mal richtet macOS das
     /// Modell für die Neural Engine ein; das dauert mehrere Sekunden und passiert so unbemerkt.
-    func prewarm(_ language: SpeechLanguage, settings: ReadAloudSettings) {
+    /// Auf Verdacht (`isSpeculative`) nicht beim Energiesparen.
+    func prewarm(_ language: SpeechLanguage, settings: ReadAloudSettings, isSpeculative: Bool = true) {
+        guard !isSpeculative || EnergyState.profile.ttsPrewarms else { return }
         guard let voice = voice(for: language, settings: settings), voice.engine != .apple, !ReadAloudController.shared.isActive else { return }
         let key = "\(voice.engine.rawValue)-\(language.rawValue)"
         guard warm.insert(key).inserted else { return }
@@ -424,18 +546,26 @@ final class SpeechEngineHost {
         switch unloadPolicy {
         case .afterEach: unloadAll()
         case .afterIdle:
-            idleTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
+            idleTimer = Timer.scheduledTimer(withTimeInterval: EnergyState.profile.ttsIdleSeconds, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.unloadAll() }
             }
         case .never: break
         }
     }
 
-    func unload(_ id: SpeechEngineID) async { await engine(id).unload() }
+    func unload(_ id: SpeechEngineID) async {
+        meter.unloaded(id)
+        await engine(id).unload()
+    }
 
     func unloadAll() {
         let engines: [any SpeechEngine] = [supertonic, pocket, kokoro, phonon40, phonon31]
         warm.removeAll()
-        Task { for engine in engines { await engine.unload() } }
+        engines.forEach { meter.unloaded($0.id) }
+        Task {
+            for engine in engines { await engine.unload() }
+            // Freigegebene Blöcke gibt der Allokator sonst erst bei Gelegenheit an macOS zurück.
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 }

@@ -222,7 +222,8 @@ final class SpeechTests: XCTestCase {
     // MARK: Standardstimme von macOS
 
     /// Ohne gewählte Stimme darf nie eine Spaß- oder Roboterstimme vorlesen, solange es eine natürliche gibt.
-    func testNaturalMacVoicesComeFirst() {
+    func testNaturalMacVoicesComeFirst() async {
+        await AppleVoiceCache.shared.load()
         func rank(_ novelty: Bool, _ id: String, _ quality: Int, _ standard: Bool = false) -> Int {
             AppleSpeechEngine.rank(isNovelty: novelty, identifier: id, quality: quality, isSystemDefault: standard)
         }
@@ -244,6 +245,7 @@ final class SpeechTests: XCTestCase {
     // MARK: Hörprobe (macOS-Stimme) und Audiodatei lesen
 
     func testAppleVoiceSampleWritesWavAndMeasuresSpeed() async throws {
+        await AppleVoiceCache.shared.load()
         guard let voice = AppleSpeechEngine.voices(.de).first ?? AppleSpeechEngine.voices(.en).first else {
             throw XCTSkip("keine macOS-Stimme installiert")
         }

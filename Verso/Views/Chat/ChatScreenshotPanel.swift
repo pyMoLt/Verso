@@ -36,7 +36,6 @@ struct ChatScreenshotPanel: View {
                 .buttonStyle(.plain)
             }
             .padding()
-            .background(Color(NSColor.windowBackgroundColor))
             
             Divider()
             

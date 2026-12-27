@@ -97,7 +97,8 @@ final class OverlayController: ObservableObject {
         }.store(in: &cancellables)
         reader.place.$spot.removeDuplicates().sink { [weak self] spot in self?.moved(to: spot) }.store(in: &cancellables)
         reader.$state.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.watchWhileReading() }.store(in: &cancellables)
-        viewModel.$overlayEnabled.removeDuplicates().sink { [weak self] on in if !on { self?.close() } }.store(in: &cancellables)
+        viewModel.$overlayEnabled.combineLatest(viewModel.$interfaceMode).map { $0 && $1 == .full }.removeDuplicates()
+            .sink { [weak self] on in if !on { self?.close() } }.store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification).sink { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app != .current, !AppStorageLocation.isRunningUnitTests else { return }
             self?.appActivated(app.processIdentifier)
@@ -120,7 +121,7 @@ final class OverlayController: ObservableObject {
 
     /// Mit Rahmen um das vorderste Fenster (oder an der letzten Stelle).
     func open() async {
-        guard viewModel.overlayEnabled else { return }
+        guard viewModel.isOverlayAvailable else { return }
         if isOpen, !hasFrame { startOver(); page = PageText() }
         quote = nil
         let window = await findWindow(nil)
@@ -138,7 +139,7 @@ final class OverlayController: ObservableObject {
 
     /// Ohne Rahmen, für Text, der in einer anderen App markiert ist.
     func open(text: String, reading: Bool) async {
-        guard viewModel.overlayEnabled else { return }
+        guard viewModel.isOverlayAvailable else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let window = await findWindow(nil)

@@ -90,6 +90,8 @@ Large models work on their own: they plan, write files, run code and check the r
 - **Commands**: `/quiz`, `/case`, `/summary`, `/plan`, `/chart`, `/search`, `/verify` and more. Type `/` to see them all.
 - **Menu bar**: an overview with your recent chats and due cards, and a mini window with the full chat.
 - **Files per chat**: whatever the model creates stays with the chat and can be opened, saved, or turned into cards or a study plan.
+- **Simplified interface**: just chat and screenshot, with every tool. Chats are saved or temporary.
+- **Performance and energy**: decide how hard reading aloud, transcription and the other helper models work. Verso steps down on battery or when your Mac gets hot.
 - **MCP servers** over stdio or HTTP connect your own tools.
 - **Per-model settings**: thinking, sampling, context size, image input and template options, with presets for common model families.
 - **Automatic repair** of broken formulas, diagrams, tables and tool calls, which helps with smaller models.
@@ -174,6 +176,6 @@ Every version has its own branch. The [changelog](CHANGELOG.md) has the details.
 
 Verso is released under the [MIT License](LICENSE).
 
-Speech on the Mac uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0) and [xn-ptts](https://github.com/gradium-ai/xn-ptts) (MIT or Apache-2.0). Rerankers run on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and are downloaded under their own licenses, shown on each model. Voice and speech models are downloaded separately under their own licenses: Supertonic 3 (OpenRAIL-M), Phonon 31m and Kokoro (Apache-2.0), Pocket TTS and Parakeet v3 (CC-BY-4.0), Phonon 40m (private use, see its terms on Hugging Face).
+Speech on the Mac uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0) and [xn-ptts](https://github.com/gradium-ai/xn-ptts) (MIT or Apache-2.0). Rerankers and background models run on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) or Core ML, with tokenizers from [swift-transformers](https://github.com/huggingface/swift-transformers) (Apache-2.0). They are downloaded under their own licenses, shown on each model. Voice and speech models are downloaded separately under their own licenses: Supertonic 3 (OpenRAIL-M), Phonon 31m and Kokoro (Apache-2.0), Pocket TTS and Parakeet v3 (CC-BY-4.0), Phonon 40m (private use, see its terms on Hugging Face).
 
 Formulas, diagrams and charts are drawn with [markdown-it](https://github.com/markdown-it/markdown-it), [KaTeX](https://katex.org), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org), [Chart.js](https://www.chartjs.org), [D3.js](https://d3js.org), [Three.js](https://threejs.org), [Plotly](https://plotly.com/javascript/), [ECharts](https://echarts.apache.org), [Cytoscape.js](https://js.cytoscape.org) and [Leaflet](https://leafletjs.com), all bundled so they work offline.

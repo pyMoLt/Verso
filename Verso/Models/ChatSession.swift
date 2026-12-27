@@ -264,6 +264,13 @@ struct ChatSession: Identifiable, Codable {
     var explainTerm: String?
     /// Dokument, zu dem im Overlay gefragt wurde: Beim nächsten Mal geht es in diesem Chat weiter.
     var document: DocumentSource?
+    /// Temporärer Chat: steht nur im Arbeitsspeicher und wird nie geschrieben, deshalb auch nicht kodiert.
+    var isTemporary = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, messages, date, archiveFolder, flashcards, flashcardSets, isPinned, subject, titleRefined, subjectSetByUser
+        case topicId, topicSource, suggestedTopicName, kind, explainTerm, document
+    }
 
     /// Lokalisierter Anzeigetitel: Unbenannte Chats heißen je nach Sprache „New Chat“ oder „Neuer Chat“.
     var displayTitle: String {

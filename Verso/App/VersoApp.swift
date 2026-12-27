@@ -126,14 +126,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Eigene Python-3.12-Umgebung (uv) im Hintergrund einrichten; Status in Einstellungen → Tools.
         // Testläufe ohne eigenen Datenordner laden keine Umgebung herunter.
         if !AppStorageLocation.isRunningUnitTests || ProcessInfo.processInfo.environment["VERSO_DATA_DIR"] != nil { vm.setupPythonEnvironment() }
+        PowerManager.shared.startMonitoring()
         if !AppStorageLocation.isRunningUnitTests {
             Task { await ResearchUsageStore.shared.adoptToolHistory() }
-            vm.adoptSpeechModels()
+            if vm.readAloudEnabled { Task { await AppleVoiceCache.shared.load() } }
         }
         ReadAloudHighlighter.shared.onReadFrom = { [weak vm] id, text in vm?.readAloud(messageId: id, from: text) }
 
         // Hang-Watchdog: erkennt einen blockierten Main-Thread und sichert einen vollständigen
-        // Backtrace per /usr/bin/sample in ~/Library/Application Support/Verso/hang-report.txt.
+        // Backtrace per /usr/bin/sample als hang-report.txt im Datenordner.
         if !AppStorageLocation.isRunningUnitTests { installHangWatchdog() }
 
         // Einrichtung beim ersten Start, auch nach der Übernahme aus LernAssist (enthält die
@@ -565,6 +566,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // (open, Dock, Autostart) sichtbar ist.
         window.makeKeyAndOrderFront(nil)
         self.window = window
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: nil)
 
         // „Immer im Vordergrund“ live umschalten (der erste Wert ist schon angewendet).
         vm.$alwaysOnTop
@@ -572,6 +574,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .dropFirst()
             .sink { [weak self] onTop in self?.applyWindowMode(alwaysOnTop: onTop) }
             .store(in: &cancellables)
+    }
+
+    @objc private func windowWillClose(_ note: Notification) {
+        guard note.object as? NSWindow === window else { return }
+        viewModel?.mainWindowClosed()
     }
 
     /// Baut das Hauptfenster passend zur Einstellung: schwebendes, nicht aktivierendes Panel auf
@@ -646,7 +653,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mgr.unregisterAll()
 
         for action in HotkeyAction.allCases {
-            guard let hotkey = vm.hotkeys[action], vm.overlayEnabled || !action.needsOverlay else { continue }
+            guard let hotkey = vm.hotkeys[action], vm.isOverlayAvailable || !action.needsOverlay else { continue }
             mgr.register(action: action, hotkey: hotkey)
         }
 
@@ -689,16 +696,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             while !Task.isCancelled {
                 Thread.sleep(forTimeInterval: 2.0)
                 guard self != nil else { return }
-                let tick = DispatchSemaphore(value: 0)
-                DispatchQueue.main.async { tick.signal() }
-                let responsive = tick.wait(timeout: .now() + 0.5) == .success
+                let responsive = MainLoopPulse.answers(within: 0.5)
                 // Ein offener modaler Dialog blockiert den Main-Thread absichtlich.
                 missedTicks = responsive || ModalActivity.isActive ? 0 : missedTicks + 1
                 // Nach etwa 4 s gilt der Main-Thread als blockiert; 3 s Aufzeichnung genügen für den Backtrace.
                 if missedTicks >= 2 {
                     missedTicks = 0
                     let pid = Int(ProcessInfo.processInfo.processIdentifier)
-                    let reportPath = NSHomeDirectory() + "/Library/Application Support/Verso/hang-report.txt"
+                    let reportPath = AppStorageLocation.root.appendingPathComponent("hang-report.txt").path
                     AppLog.ui.error("Main-Thread-Blockade erkannt – sichere Backtrace nach \(reportPath)")
                     let sampler = Process()
                     sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
@@ -719,6 +724,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Das Panel ist .nonactivatingPanel und aktiviert die App nicht, NSApp.isActive wäre hier falsch.
         if window.isVisible {
             window.orderOut(nil)
+            viewModel?.mainWindowClosed()
         } else {
             // Screenshot + Fenster zeigen
             handleScreenshot()
@@ -726,6 +732,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func handleScreenshot() {
+        let isQuick = window?.isVisible != true
         menuBar?.hideOverview()
         menuBar?.hideMini()
         overlayWindows?.setHidden(true)
@@ -733,6 +740,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Nutzt den zentralen ScreenshotManager.
         ScreenshotManager.shared.captureScreenshot { [weak self] image in
             self?.overlayWindows?.setHidden(false)
+            if image != nil, isQuick { self?.viewModel?.prepareForQuickQuestion() }
             self?.showWindow()
             if let image {
                 NotificationCenter.default.post(name: .externalScreenshotCaptured, object: image)
@@ -752,12 +760,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard requireAccessibility(for: L("Auswahl erklären")) else { return }
         readSystemSelection { [weak self] text in
             let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let target = self?.viewModel?.overlayEnabled == true ? self?.viewModel?.overlaySettings.explainTarget : .main
+            let target = self?.viewModel?.isOverlayAvailable == true ? self?.viewModel?.overlaySettings.explainTarget : .main
             if !trimmed.isEmpty, target == .overlay, let overlay = self?.overlay {
                 Task { await overlay.open(text: trimmed, reading: false); await overlay.ask("") }
                 return
             }
             if !trimmed.isEmpty, target == .mini { self?.menuBar?.explain(trimmed); return }
+            if !trimmed.isEmpty, self?.window?.isVisible != true { self?.viewModel?.prepareForQuickQuestion() }
             self?.showWindow()
             guard !trimmed.isEmpty else {
                 // Rückmeldung, wenn die Ziel-App keine Auswahl geliefert hat.
@@ -797,7 +806,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             },
             perform: { [weak self] action in self?.performInOverlay(action) }))
         // Kurzbefehle hängen am Schalter.
-        vm.$overlayEnabled.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self, weak vm] _ in
+        vm.$overlayEnabled.combineLatest(vm.$interfaceMode).map { $0 && $1 == .full }.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self, weak vm] _ in
             if let vm { self?.applyHotkeys(from: vm) }
         }.store(in: &cancellables)
         vm.$flashcardNotice.sink { [weak overlay] notice in
@@ -805,12 +814,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }.store(in: &cancellables)
         guard !AppStorageLocation.isRunningUnitTests else { return }
         services = SystemServices(read: { [weak self] in self?.openOverlay(text: $0, reading: true) }, ask: { [weak self] in self?.openOverlay(text: $0, reading: false) })
-        if vm.overlayEnabled { OverlayWarmup.runIfNeeded() }
+        if vm.isOverlayAvailable { OverlayWarmup.runIfNeeded() }
     }
 
     /// Öffnen → Cursor ins Feld → schließen.
     func handleOverlay() {
-        guard let overlay, viewModel?.overlayEnabled == true else { return }
+        guard let overlay, viewModel?.isOverlayAvailable == true else { return }
         menuBar?.hideOverview()
         if !overlay.isOpen || !overlay.hasFrame || overlay.isAway { Task { await overlay.open() } }
         else if overlayWindows?.isKey == true { overlay.close() }
@@ -819,6 +828,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func openOverlay(text: String, reading: Bool) {
         guard let overlay else { return }
+        // Schlicht gibt es kein Overlay: Vorlesen läuft ohne Fenster, Fragen gehen in den Chat.
+        if let viewModel, viewModel.isSimplified {
+            if reading {
+                Task { try? await ReadAloudController.shared.speakAndWait(text) }
+                return
+            }
+            if window?.isVisible != true { viewModel.prepareForQuickQuestion() }
+            showWindow()
+            NotificationCenter.default.post(name: .externalExplainSelection, object: nil, userInfo: ["text": text])
+            return
+        }
         Task {
             await overlay.open(text: text, reading: reading && overlay.canRead)
             if !reading { overlayWindows?.focusInput() }
@@ -856,7 +876,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showWindowFromMenu() { showWindow() }
-    @objc func showOverviewFromMenu() { menuBar?.isOverviewVisible == true ? menuBar?.hideOverview() : menuBar?.showOverview() }
+    @objc func showOverviewFromMenu() {
+        if viewModel?.isSimplified == true { return showWindow() }
+        menuBar?.isOverviewVisible == true ? menuBar?.hideOverview() : menuBar?.showOverview()
+    }
     @objc func toggleMiniFromMenu() { menuBar?.toggleMini() }
 
     @objc func findInChatFromMenu() {
@@ -871,12 +894,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showLearnFromMenu() {
+        guard viewModel?.isSimplified != true else { return }
         showWindow()
         viewModel?.navigate(to: .learn(.today))
     }
 
     @objc func showTopicFromMenu() {
-        guard let vm = viewModel, let session = vm.activeSession, let topic = vm.topic(for: session) else { return }
+        guard let vm = viewModel, !vm.isSimplified, let session = vm.activeSession, let topic = vm.topic(for: session) else { return }
         showWindow()
         vm.navigate(to: .topic(topic.id))
     }
@@ -894,7 +918,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = reading ? L("Vorlesen beenden") : L("Letzte Antwort vorlesen")
             item.isHidden = !(viewModel?.readAloudEnabled ?? false)
             return reading || viewModel?.lastReadableAnswerId != nil
+        // Diese Ziele gibt es nur in der vollständigen Oberfläche.
+        case #selector(showLearnFromMenu), #selector(showOverviewFromMenu), #selector(toggleMiniFromMenu):
+            item.isHidden = viewModel?.isSimplified == true
+            return !item.isHidden
+        case #selector(focusSidebarSearchFromMenu):
+            item.title = viewModel?.isSimplified == true ? L("Chats suchen") : L("Themen, Chats und Karten suchen")
+            return true
         case #selector(showTopicFromMenu):
+            item.isHidden = viewModel?.isSimplified == true
+            guard !item.isHidden else { return false }
             return viewModel.flatMap { vm in vm.activeSession.flatMap(vm.topic(for:)) } != nil
         default:
             return true
@@ -934,7 +967,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// MCP-Server, die als Kindprozess laufen, enden mit der App.
     func applicationWillTerminate(_ notification: Notification) {
+        // Temporäre Chats stehen in keiner Datei; auch ihre Skripte und Bildkopien sollen nicht bleiben.
+        viewModel?.discardTemporaryChats()
+        viewModel?.saveSettings()
         MCPManager.shared.terminateAll()
+        // Rechnet beim Beenden noch ein Modell, greift es auf globale C++- und Metal-Objekte zu, die der
+        // Prozess gerade abbaut, und stürzt ab. Alles ist gespeichert: ohne diesen Abbau enden.
+        // Der Test-Host braucht den normalen Weg, er räumt dabei seinen Datenordner auf.
+        guard !AppStorageLocation.isRunningUnitTests else { return }
+        UserDefaults.standard.synchronize()
+        atexit { _exit(0) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

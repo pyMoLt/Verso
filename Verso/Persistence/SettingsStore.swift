@@ -112,6 +112,10 @@ struct PersistedSettings: Codable {
     var modesWithoutThinking: [AnswerMode] = []
     /// Server der Hintergrundaufgaben; `nil` = derselbe wie beim Hauptmodell.
     var backgroundProfileID: UUID?
+    /// Wer die Hintergrundaufgaben erledigt.
+    var backgroundModelSource: BackgroundModelSource = .sameEndpoint
+    /// Hintergrundmodell auf diesem Mac; gilt nur bei `.onDevice`.
+    var localBackgroundModelID: LocalBackgroundModelID?
     /// Denken bei „Text erklären“; `.serverDefault` = wie beim Modell eingestellt.
     var explainThinking: ThinkingMode = .off
     var pythonPlotDpi: Int = 150
@@ -160,6 +164,11 @@ struct PersistedSettings: Codable {
     var tuning = Tuning()
     var overlay = OverlaySettings()
     var overlayEnabled = true
+    /// Energiemodus der Hilfsmodelle, RAM-Profil und Leistungslimit für oMLX.
+    var energy = EnergySettings()
+    /// Vollständige oder schlichte Oberfläche; in der schlichten entscheidet der zweite Wert über neue Chats.
+    var interfaceMode: InterfaceMode = .full
+    var simplifiedChatMode: SimplifiedChatMode = .save
     /// Die Übersicht hat den Screenshot als Standard-Klick abgelöst: einmal umstellen, danach gilt die Wahl.
     var menuOverviewIntroduced = true
 
@@ -305,13 +314,13 @@ struct PersistedSettings: Codable {
         case pythonDownloadMaxMB, downloadAllowedDomains, htmlLibraryDomains, appearance, appLanguage, modelSettings, modelSettingsMigrated,
              searxngServers, activeSearXNGServerID, connectionWatchEnabled, connectionWatchSystemNotices
         case pythonInternetEnabled, pythonMaxDownloadsPerRun, pythonDownloadTypes
-        case workspaceResetOnArchive, workspaceUnusedDays, defaultAnswerMode, modesWithoutThinking, backgroundProfileID, explainThinking
+        case workspaceResetOnArchive, workspaceUnusedDays, defaultAnswerMode, modesWithoutThinking, backgroundProfileID, backgroundModelSource, localBackgroundModelID, explainThinking
         case pythonSandboxTimeout, pythonMaxOutputCharacters, pythonMaxScriptVersions, pythonPlotDpi, documentCacheDuration
         case flashcardAgainDelayMinutes, flashcardCardsPerResponse, titleRefinementTurns, documentImageBudget, inlineExplainRadius
         case alwaysOnTop, colorFieldFollowsTopic, reminderEnabled, reminderMinutes
         case autoAssignTopics, autoGlossary, mcpEnabled, mcpServers
         case recentTopicSlots, topicSortOrder, topicArchiveAfterExamDays, topicArchiveInactiveDays
-        case tuning, overlay, overlayEnabled
+        case tuning, overlay, overlayEnabled, energy, interfaceMode, simplifiedChatMode
         case readAloudEnabled, transcriptionEnabled, readAloud, transcriptionUnloadPolicy, transcriptionModel, transcriptionLanguage, audioIntroduced, menuBarClick, menuOverviewIntroduced
         // Älteres Flachformat:
         case legacyApiEndpoint = "apiEndpoint"
@@ -397,6 +406,7 @@ struct PersistedSettings: Codable {
         defaultAnswerMode = (try? c.decodeIfPresent(AnswerMode.self, forKey: .defaultAnswerMode)) ?? .agentic
         modesWithoutThinking = (try? c.decodeIfPresent([AnswerMode].self, forKey: .modesWithoutThinking)) ?? []
         backgroundProfileID = try? c.decodeIfPresent(UUID.self, forKey: .backgroundProfileID)
+        localBackgroundModelID = try? c.decodeIfPresent(LocalBackgroundModelID.self, forKey: .localBackgroundModelID)
         explainThinking = (try? c.decodeIfPresent(ThinkingMode.self, forKey: .explainThinking)) ?? .off
         workspaceUnusedDays = max(0, try c.decodeIfPresent(Int.self, forKey: .workspaceUnusedDays) ?? 30)
         pythonMaxScriptVersions = min(50, max(3, try c.decodeIfPresent(Int.self, forKey: .pythonMaxScriptVersions) ?? 10))
@@ -436,6 +446,9 @@ struct PersistedSettings: Codable {
         tuning = (try? c.decodeIfPresent(Tuning.self, forKey: .tuning)) ?? Tuning()
         overlay = (try? c.decodeIfPresent(OverlaySettings.self, forKey: .overlay)) ?? OverlaySettings()
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? true
+        energy = (try? c.decodeIfPresent(EnergySettings.self, forKey: .energy)) ?? EnergySettings()
+        interfaceMode = (try? c.decodeIfPresent(InterfaceMode.self, forKey: .interfaceMode)) ?? .full
+        simplifiedChatMode = (try? c.decodeIfPresent(SimplifiedChatMode.self, forKey: .simplifiedChatMode)) ?? .save
         menuBarClick = (try? c.decodeIfPresent(MenuBarClick.self, forKey: .menuBarClick)) ?? .overview
         if (try? c.decodeIfPresent(Bool.self, forKey: .menuOverviewIntroduced)) != true, menuBarClick == .screenshot { menuBarClick = .overview }
         menuOverviewIntroduced = true
@@ -454,6 +467,9 @@ struct PersistedSettings: Codable {
             activeProfileID = migrated.id
             fallbackProfileID = nil
         }
+        // Dateien ohne diese Angabe: Ein eigener Server für Hintergrundaufgaben bleibt eingestellt.
+        let usesOtherServer = backgroundProfileID != nil && backgroundProfileID != activeProfileID
+        backgroundModelSource = (try? c.decodeIfPresent(BackgroundModelSource.self, forKey: .backgroundModelSource)) ?? (usesOtherServer ? .otherEndpoint : .sameEndpoint)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -518,6 +534,8 @@ struct PersistedSettings: Codable {
         try c.encode(defaultAnswerMode, forKey: .defaultAnswerMode)
         try c.encode(modesWithoutThinking, forKey: .modesWithoutThinking)
         try c.encodeIfPresent(backgroundProfileID, forKey: .backgroundProfileID)
+        try c.encode(backgroundModelSource, forKey: .backgroundModelSource)
+        try c.encodeIfPresent(localBackgroundModelID, forKey: .localBackgroundModelID)
         try c.encode(explainThinking, forKey: .explainThinking)
         try c.encode(pythonPlotDpi, forKey: .pythonPlotDpi)
         try c.encode(documentCacheDuration, forKey: .documentCacheDuration)
@@ -548,6 +566,9 @@ struct PersistedSettings: Codable {
         try c.encode(tuning, forKey: .tuning)
         try c.encode(overlay, forKey: .overlay)
         try c.encode(overlayEnabled, forKey: .overlayEnabled)
+        try c.encode(energy, forKey: .energy)
+        try c.encode(interfaceMode, forKey: .interfaceMode)
+        try c.encode(simplifiedChatMode, forKey: .simplifiedChatMode)
         try c.encode(menuBarClick, forKey: .menuBarClick)
         try c.encode(menuOverviewIntroduced, forKey: .menuOverviewIntroduced)
     }

@@ -107,7 +107,7 @@ final class MCPManager: ObservableObject {
             return .failure(L("Der MCP-Server ist ausgeschaltet."))
         }
         if server.transport == .stdio, !server.isApproved(secretText: server.secretText) {
-            return .failure(L("„\(server.name)“ ist noch nicht bestätigt. Verbinde ihn einmal unter Einstellungen → Funktionen → MCP-Server."))
+            return .failure(L("„\(server.name)“ ist noch nicht bestätigt. Verbinde ihn einmal unter Einstellungen → Werkzeuge & MCP."))
         }
         do {
             let result: MCPHTTPClient.ToolResult

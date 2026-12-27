@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Einstellungen → Funktionen & Werkzeuge → Overlay.
+/// Einstellungen → Overlay.
 struct OverlaySettingsView: View {
     @ObservedObject var viewModel: ChatViewModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
+            SimplifiedModeBanner(viewModel: viewModel, text: L("In der schlichten Oberfläche ruht das Overlay. Deine Einstellungen gelten wieder, sobald du zurückschaltest."))
             permissionNote
             settingsSection(icon: "bubble.left.and.text.bubble.right.fill", title: L("Antworten"), tint: DS.Accent.brand) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
@@ -38,7 +39,7 @@ struct OverlaySettingsView: View {
                     toggle(L("Automatisch weiterscrollen"), L("Verso scrollt das Dokument beim Vorlesen selbst. Braucht die Berechtigung „Bedienungshilfen“ und klappt nicht in jeder App."), \.autoScroll)
                 }
             }
-            settingsSection(icon: "hand.point.up.left.fill", title: L("So benutzt du es"), tint: DS.Accent.brand) {
+            SettingsDisclosureSection(title: L("So benutzt du es"), subtitle: L("Öffnen, markieren und Rahmen anpassen")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     Label(L("Öffnen: \(viewModel.shortcut(.overlay) ?? L("(aus)")) oder Rechtsklick auf das Menüleisten-Symbol."), systemImage: "viewfinder")
                     Label(L("Durchgreifen: im Dokument scrollen und klicken. Markieren: auf einem Standbild malen."), systemImage: "hand.point.up.left")
@@ -63,7 +64,7 @@ struct OverlaySettingsView: View {
                 Text(screen ? L("Ohne „Bedienungshilfen“ geht alles außer Autoscroll und den Kurzbefehlen für markierten Text.")
                             : L("Zum Lesen und Markieren fehlt die Berechtigung „Bildschirmaufnahme“."))
                     .uiFont(size: 12.5).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                Button(L("Zu den Berechtigungen")) { viewModel.openSettings(tab: SettingsTab.advanced.rawValue) }
+                Button(L("Zu den Berechtigungen")) { viewModel.openSettings(tab: SettingsTab.advancedAndData.rawValue) }
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: !screen)).fixedSize()
             }
             .padding(DS.Space.m)

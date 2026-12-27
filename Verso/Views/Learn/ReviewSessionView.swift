@@ -214,7 +214,7 @@ struct GradeBar: View {
         let days = Int((seconds / 86_400).rounded())
         if days < 31 { return L("\(max(1, days)) T") }
         if days < 365 { return L("\(days / 30) Mon") }
-        return String(format: L("%.1f J"), Double(days) / 365)
+        return String(format: L("%.1f J"), locale: Loc.locale, Double(days) / 365)
     }
 
     private func color(_ rating: FlashcardRating) -> Color {

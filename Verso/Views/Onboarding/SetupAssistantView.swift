@@ -175,7 +175,7 @@ struct SetupAssistantView: View {
 
     private func countTile(_ icon: String, _ count: Int, _ title: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Image(systemName: icon).foregroundStyle(DS.Ink.accent)
+            Image(systemName: icon).foregroundStyle(DS.Ink.accent).frame(height: 18)
             Text(count, format: .number).uiFont(size: 24, weight: .semibold, design: .rounded).monospacedDigit()
             Text(title).uiFont(.caption).foregroundStyle(.secondary)
         }
@@ -225,7 +225,7 @@ struct SetupAssistantView: View {
                 ForEach(SetupPlace.allCases) { placeTile($0) }
             }
             if setup.place == .later {
-                Text(L("Die Verbindung lässt sich jederzeit unter Einstellungen → Endpunkte einrichten."))
+                Text(L("Die Verbindung lässt sich jederzeit unter Einstellungen → Server & KI einrichten."))
                     .uiFont(.callout).foregroundStyle(.secondary)
             } else {
                 connectionFields
@@ -286,10 +286,7 @@ struct SetupAssistantView: View {
             if ids.isEmpty {
                 field(L("Modellname"), text: $setup.model)
             } else {
-                Picker("", selection: $setup.model) {
-                    ForEach(Array(Set(ids + [setup.model])).sorted(), id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden()
+                SettingsPicker(options: Array(Set(ids + [setup.model])).sorted(), selection: $setup.model, label: { $0 }, width: 320)
             }
         }
         labeled(L("Bildeingabe")) {
@@ -344,7 +341,10 @@ struct SetupAssistantView: View {
                 ForEach(ResearchSource.allCases) { source in
                     Toggle(isOn: Binding(get: { setup.sources.contains(source) },
                                          set: { on in if on { setup.sources.insert(source) } else { setup.sources.remove(source) } })) {
-                        Label(source.label, systemImage: source.systemImage).lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: source.systemImage).frame(width: 20)
+                            Text(source.label).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .toggleStyle(.checkbox)
                     .help(source.help)
@@ -426,7 +426,7 @@ struct SetupAssistantView: View {
             }
             if setup.features.contains(.transcription) {
                 Text(L("Diktat und Transkription")).uiFont(.headline, design: .rounded).padding(.top, DS.Space.xs)
-                SpeechModelCard(model: SpeechModelID.transcription.first { speech.isOnThisMac($0) } ?? .parakeetUltra, store: speech)
+                SpeechModelCard(model: .parakeetUltra, store: speech)
             }
         }
     }
@@ -467,7 +467,7 @@ struct SetupAssistantView: View {
             .padding(DS.Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: DS.Radius.medium, style: .continuous).fill(DS.Surface.chip))
-            Text(L("Die Einrichtung findest du jederzeit wieder unter Einstellungen → Darstellung."))
+            Text(L("Die Einrichtung findest du jederzeit wieder unter Einstellungen → Erweitert & Daten."))
                 .uiFont(.caption).foregroundStyle(.secondary)
         }
     }
@@ -476,7 +476,7 @@ struct SetupAssistantView: View {
     private var summary: [(icon: String, title: String, value: String)] {
         let on = Feature.allCases.filter { FeatureSwitches.isOn($0, viewModel) }.map(\.title)
         var rows: [(icon: String, title: String, value: String)] = [
-            ("cpu", L("Modell"), viewModel.activeProfile.map { "\($0.model) · \($0.baseURL)" } ?? L("Später unter Einstellungen → Endpunkte")),
+            ("cpu", L("Modell"), viewModel.activeProfile.map { "\($0.model) · \($0.baseURL)" } ?? L("Später unter Einstellungen → Server & KI")),
             ("square.grid.2x2", L("Funktionen"), on.isEmpty ? L("aus") : on.joined(separator: ", ")),
         ]
         if viewModel.searchEnabled { rows.append(("magnifyingglass", L("Websuche"), viewModel.searxngURL)) }

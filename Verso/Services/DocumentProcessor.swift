@@ -24,7 +24,7 @@ class DocumentProcessor: ObservableObject {
 
     /// Verarbeitet ein einzelnes Dokument und aktualisiert die UI asynchron über das ChatViewModel
     func processDocument(url: URL, documentId: UUID, viewModel: ChatViewModel, detailLevel: String) {
-        viewModel.updateDocument(id: documentId, status: .processing, progress: 0.1, statusText: L("Lese Datei..."), extractedText: "")
+        viewModel.updateDocument(id: documentId, status: .processing, progress: 0.1, statusText: L("Lese Datei …"), extractedText: "")
 
         Task {
             let fileExtension = url.pathExtension.lowercased()
@@ -135,7 +135,7 @@ class DocumentProcessor: ObservableObject {
             let pageStartProgress = 0.1 + 0.8 * Double(i) / Double(pageCount)
             let pageEndProgress = 0.1 + 0.8 * Double(i + 1) / Double(pageCount)
             await MainActor.run {
-                viewModel.updateDocument(id: documentId, status: .processing, progress: pageStartProgress, statusText: L("Extrahiere Seite \(i + 1) von \(pageCount)..."), extractedText: "")
+                viewModel.updateDocument(id: documentId, status: .processing, progress: pageStartProgress, statusText: L("Extrahiere Seite \(i + 1) von \(pageCount) …"), extractedText: "")
             }
 
             // Text extrahieren; Seiten ohne Textebene (Scans) per Texterkennung auf dem Gerät.
@@ -395,7 +395,7 @@ class DocumentProcessor: ObservableObject {
             let progress = progressRange.from + (progressRange.to - progressRange.from) * Double(idx + 1) / Double(capped.count)
             await MainActor.run {
                 viewModel.updateDocument(id: documentId, status: .processing, progress: progress,
-                                          statusText: L("Beschreibe Bild \(idx + 1) von \(capped.count)..."),
+                                          statusText: L("Beschreibe Bild \(idx + 1) von \(capped.count) …"),
                                           extractedText: "", previewImageBase64: base64)
             }
 

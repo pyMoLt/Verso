@@ -1,0 +1,182 @@
+serverandai	Aktives Profil & Fallback
+serverandai	Aktives Server-Profil
+serverandai	Fallback bei Nichterreichbarkeit
+serverandai	Anbieter / Protokoll
+serverandai	API-Schlüssel (optional)
+serverandai	Server-URL
+serverandai	Kontext (Tokens)
+serverandai	Modell
+serverandai	Timeout (Sek.)
+serverandai	LM Studio Auto-Load / Unload
+serverandai	LM Studio Modell-ID (Haupt-Modell)
+serverandai	LM Studio Modell-ID (Hintergrund-Modell)
+serverandai	Nur Server-Standard
+serverandai	Temperature (Kreativität vs. Präzision)
+serverandai	Multimodaler Bild-Verlauf
+serverandai	Alle Screenshots im Chat erneut mitschicken
+serverandai	Größe erzeugter Bilder fürs Modell
+serverandai	Erweitert (Modell & KI)
+serverandai	Chat-Titel nachschärfen
+models	Modell
+models	Denken
+models	Denken (Thinking)
+models	Denk-Budget
+models	Denkstärke
+models	Gedankengang an das Modell zurückgeben
+models	Verification-Modus
+models	Antwort & Bilder
+models	Arbeitsweise
+models	Antworten streamen
+models	Bilder an das Modell senden (Vision)
+models	Sampling & Kontext
+models	Erweitert (eigene Parameter)
+learning	Aktiver Lernmodus
+learning	Karteikarten
+learning	Ziel-Behaltensrate
+learning	Erinnerung ans Lernen
+learning	Chats automatisch zuordnen
+learning	Zuletzt genutzte Themen oben
+learning	Nach der Prüfung archivieren
+learning	Themen ohne Aktivität archivieren
+learning	Glossar im Hintergrund sammeln
+learning	Schwierigkeit
+learning	Abfragen im Chat
+learning	Erweitert (Karteikarten)
+learning	Wiederholung nach „Nochmal“
+learning	Karten pro Antwort („Als Karte merken“)
+learning	Bildkarten je Chat
+learning	Gelöschte Karten aufheben
+learning	System-Prompts anpassen
+learning	Lernmodus-Prompt bearbeiten
+search	Websuche
+search	Webseiten lesen
+search	Das Modell darf Seiten öffnen
+search	Seiten merken
+search	Zeichen je Webseite
+search	Fachquellen & Wissensdatenbanken
+search	Kontakt-E-Mail für Fach-APIs (empfohlen)
+search	Wikipedia-Sprache
+search	Stack-Exchange-Seiten (durch Komma getrennt)
+search	Exa-API-Key (optional)
+search	Brave-Search-API-Key (für Brave-Fallback erforderlich)
+search	Nutzung
+search	Fallback-Schwelle für Exa
+search	Relevanz der Fundstellen (Reranker)
+search	Abbildungen aus der Recherche
+search	Abbildungen anbieten
+search	Abbildungen je Suche
+search	Abbildungen je Webseite
+search	Beleg-Budget für das Modell
+search	Domain-Gewichtung & Filter
+search	Erweitert (Recherche & Ranking)
+search	Zeitbudget für die Quellen
+search	Früher Abschluss ab … Treffern
+search	Pause nach Anfragegrenze oder Ausfall
+search	SearXNG-Timeout
+search	Webseiten-Download-Timeout
+search	Max. Download-Größe
+search	Reranker-Kandidatenfenster
+search	Reranker-Timeout
+search	Suchergebnisse merken
+toolsandmcp	Was das Modell benutzen darf
+toolsandmcp	Einsatz je Antwort
+toolsandmcp	Werkzeug-Runden je Antwort
+toolsandmcp	Aufrufe je Runde
+toolsandmcp	Python-Umgebung
+toolsandmcp	Fehlende PyPI-Pakete automatisch installieren
+toolsandmcp	Erweitert (Python und Dateien)
+toolsandmcp	Python-Sandbox-Timeout
+toolsandmcp	Max. Ausgabe-Länge
+toolsandmcp	Zeichen je gelesener Datei
+toolsandmcp	Plot-Auflösung (DPI)
+toolsandmcp	Erweitert (Downloads durch Python)
+toolsandmcp	Python darf Dateien laden
+toolsandmcp	Höchstgröße pro Download
+toolsandmcp	Downloads pro Python-Lauf
+toolsandmcp	Erweitert (Bibliotheken für interaktive Ausgaben)
+advancedanddata	Verbindungswächter
+advancedanddata	Verbindungen im Leerlauf prüfen
+advancedanddata	Abstand der Prüfungen
+advancedanddata	Mitteilungen von macOS
+advancedanddata	Abgebrochene Verbindung
+advancedanddata	Von selbst neu versuchen
+advancedanddata	Chats
+advancedanddata	Automatisch archivieren
+advancedanddata	Hintergrundprozesse
+advancedanddata	Automatische Chat-Titel (Auto-Labeling)
+advancedanddata	Bild-zu-Text-Konvertierung im Hintergrund
+advancedanddata	Eingebettete Bilder aus Dokumenten analysieren
+advancedanddata	Detailgrad der Bildextraktion
+advancedanddata	Thinking bei Hintergrund-Jobs deaktivieren
+advancedanddata	Kontext-Kompaktierung (/compact)
+advancedanddata	Kompakt-Vorschlag automatisch einblenden
+advancedanddata	Ziel-Länge der Zusammenfassung
+advancedanddata	Letzte Nachrichten wörtlich behalten
+advancedanddata	YouTube-Transkripte
+advancedanddata	Bevorzugte Untertitel-Sprache
+advancedanddata	Max. Zeichen pro YouTube-Transkript
+advancedanddata	Erweitert (Dokumente & Textauswahl)
+advancedanddata	Dokument-Bild-Budget
+advancedanddata	Kontextradius für „Text erklären“
+advancedanddata	Speicherorte
+advancedanddata	Arbeitsordner der Chats
+advancedanddata	Belegt
+advancedanddata	Beim Archivieren zurücksetzen
+advancedanddata	Unbenutzte zurücksetzen
+advancedanddata	Obergrenze je Chat
+advancedanddata	Standardwerte
+advancedanddata	Standardwerte wiederherstellen
+serverandai	Arbeitsweise
+serverandai	Denken bei „Text erklären“
+serverandai	Hintergrundmodell
+serverandai	Reranker
+serverandai	Modell für Hintergrund-Aufgaben
+serverandai	Reranker-Modell
+appearance	Anzeige
+appearance	Erscheinungsbild
+appearance	Schriftgröße
+appearance	Akzentfarbe
+appearance	Flächen
+appearance	Glas
+appearance	Farbfeld
+appearance	Farbfeld folgt dem Thema
+appearance	Übergänge
+appearance	Fenster & System
+appearance	Immer im Vordergrund
+appearance	Symbol im Dock
+appearance	Symbol in der Menüleiste
+appearance	Startseite
+appearance	Letzte Chats auf der Startseite
+appearance	Themen auf der Startseite
+advancedanddata	Einrichtung
+advancedanddata	Einrichtung erneut starten
+appearance	Übersicht und Mini-Chat
+appearance	Klick auf das Menüleisten-Symbol
+appearance	Kacheln der Übersicht
+appearance	Übersicht und Mini-Chat öffnen
+appearance	Letzte Chats in der Übersicht
+appearance	Neuer Chat nach
+appearance	Kurzbefehle
+toolsandmcp	So geht's
+readaloud	Verhalten
+readaloud	Start
+readaloud	Im Arbeitsspeicher behalten
+readaloud	Sprache
+readaloud	Formeln
+readaloud	Modell entladen
+readaloud	Tempo
+readaloud	Pause beim Anhören von Karten
+readaloud	Sprachmodelle
+readaloud	Hugging Face
+readaloud	Stimmen
+transcription	Spracherkenner
+transcription	Verhalten
+transcription	Gesprochene Sprache
+transcription	Modell entladen
+transcription	So benutzt du es
+overlay	Antworten
+overlay	Antworten im Overlay
+overlay	Bild mitschicken
+overlay	„Auswahl erklären“ öffnet
+overlay	Rahmen
+overlay	So benutzt du es

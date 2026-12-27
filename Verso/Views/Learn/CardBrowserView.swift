@@ -129,11 +129,7 @@ struct CardBrowserView: View {
             Button { viewModel.cardBrowserSessionFilter = nil } label: { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("Filter aufheben"))
             Spacer()
-            Picker("", selection: $generateCount) {
-                ForEach([5, 10, 15, 20], id: \.self) { Text(L("\($0) Karten")).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
+            SettingsPicker(options: [5, 10, 15, 20], selection: $generateCount, label: { L("\($0) Karten") }, width: 110)
             Button {
                 isGenerating = true
                 status = L("Erzeuge Karten …")

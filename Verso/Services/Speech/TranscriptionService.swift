@@ -10,7 +10,8 @@ actor TranscriptionService {
     static let shared = TranscriptionService()
 
     private enum Loaded {
-        case parakeet(AsrManager, SpeechModelID)
+        /// Die geladenen Modelle; der Erkenner darüber ist leicht und entsteht je Auftrag passend zum Energiemodus.
+        case parakeet(AsrModels, SpeechModelID)
         case nemotron(StreamingNemotronMultilingualAsrManager)
         case apple
 
@@ -24,6 +25,9 @@ actor TranscriptionService {
     }
 
     private var loaded: Loaded?
+    /// Laufende Erkennungen und Live-Diktat: Solange bleibt das Modell im Speicher.
+    private var running = 0
+    private var isLive = false
     private var idleTask: Task<Void, Never>?
     private var unloadPolicy: ModelUnloadPolicy = .afterIdle
     /// Gewählter Erkenner; `nil` = der beste geladene.
@@ -86,7 +90,7 @@ actor TranscriptionService {
             guard let folder = SpeechModelPaths.parakeetFolder(model) else { throw TranscriptionError.notInstalled }
             // `loadLocal` liest nur diese Dateien. `load` löscht bei einem Fehler alles und lädt ungefragt neu.
             let models = try await Task.detached(priority: .userInitiated) { try AsrModels.loadLocal(from: folder.models, version: folder.version) }.value
-            next = .parakeet(AsrManager(config: .default, models: models), model)
+            next = .parakeet(models, model)
         }
         loaded = next
         return next
@@ -99,6 +103,7 @@ actor TranscriptionService {
         guard Self.active(preferred: preferred) == .nemotron, case .nemotron(let manager) = try await engine() else { return false }
         await manager.reset()
         await manager.setLanguage(language?.systemLocale)
+        isLive = true
         return true
     }
 
@@ -110,10 +115,18 @@ actor TranscriptionService {
     }
 
     func endLive() async throws -> String {
+        isLive = false
         guard case .nemotron(let manager)? = loaded else { return "" }
+        defer { scheduleUnload() }
         let text = try await manager.finish()
-        scheduleUnload()
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Diktat verworfen: Das Modell darf wieder aus dem Speicher.
+    func cancelLive() {
+        guard isLive else { return }
+        isLive = false
+        scheduleUnload()
     }
 
     /// 16-kHz-Mono-Samples → Text.
@@ -124,14 +137,13 @@ actor TranscriptionService {
     /// Text in Abschnitten von etwa `sectionSeconds` mit Zeitmarken.
     func transcribeSections(samples: [Float], sectionSeconds: Double = 60) async throws -> [Section] {
         guard samples.count > 1_600 else { throw TranscriptionError.empty }
+        running += 1
+        defer { running -= 1; scheduleUnload() }
         let words: [(String, TimeInterval)]
         var text = ""
         switch try await engine() {
-        case .parakeet(let manager, _):
-            var state = TdtDecoderState.make()
-            let result = try await manager.transcribe(samples, decoderState: &state, language: language.flatMap { Language(rawValue: $0.rawValue) })
-            text = result.text
-            words = buildWordTimings(from: result.tokenTimings ?? []).map { ($0.word, $0.startTime) }
+        case .parakeet(let models, _):
+            (text, words) = try await parakeet(models, samples)
         case .nemotron(let manager):
             await manager.reset()
             await manager.setLanguage(language?.systemLocale)
@@ -143,10 +155,35 @@ actor TranscriptionService {
             words = try await AppleTranscriber.transcribe(samples, language: language ?? appLanguage)
             text = words.map(\.0).joined(separator: " ")
         }
-        scheduleUnload()
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw TranscriptionError.empty }
         return words.isEmpty ? [Section(start: 0, text: text)] : Self.sections(from: words, length: sectionSeconds)
+    }
+
+    /// Lange Aufnahmen zerlegt der Erkenner selbst in Abschnitte und rechnet mehrere davon zugleich; wie viele,
+    /// bestimmt der Energiemodus. Kurze Diktate laufen in einem Stück.
+    nonisolated static func parallelSections(sampleCount: Int, energy: EffectiveEnergyProfile) -> Int {
+        sampleCount > 60 * 16_000 ? PressureGate.workers(energy.asrWorkers) : 1
+    }
+
+    private func parakeet(_ models: AsrModels, _ samples: [Float]) async throws -> (String, [(String, TimeInterval)]) {
+        let energy = EnergyState.profile
+        let manager = AsrManager(config: ASRConfig(parallelChunkConcurrency: Self.parallelSections(sampleCount: samples.count, energy: energy)), models: models)
+        let hint = language.flatMap { Language(rawValue: $0.rawValue) }
+        var texts: [String] = [], words: [(String, TimeInterval)] = []
+        // Leiser Betrieb beim Energiesparen braucht Pausen, also Teile von etwa einer Minute.
+        let pieces = energy.dutyPercent < 100 ? AudioPieces.split(samples, sampleRate: 16_000, seconds: 60) : [0..<samples.count]
+        for (index, piece) in pieces.enumerated() {
+            try Task.checkCancellation()
+            let began = Date()
+            var state = TdtDecoderState.make()
+            let result = try await manager.transcribe(Array(samples[piece]), decoderState: &state, language: hint)
+            texts.append(result.text)
+            let offset = Double(piece.lowerBound) / 16_000
+            words += buildWordTimings(from: result.tokenTimings ?? []).map { ($0.word, $0.startTime + offset) }
+            if index < pieces.count - 1 { try await Task.sleep(for: .seconds(energy.pause(afterWork: Date().timeIntervalSince(began)))) }
+        }
+        return (texts.joined(separator: " "), words)
     }
 
     /// Wörter mit Startzeit → Abschnitte (am Satzende nach Ablauf der Länge getrennt).
@@ -167,18 +204,25 @@ actor TranscriptionService {
         return result.map { Section(start: $0.start, text: $0.text.replacingOccurrences(of: " ([,.!?;:])", with: "$1", options: .regularExpression)) }
     }
 
+    /// Bei knappem Speicher: sofort entladen, aber keine laufende Erkennung stören.
+    func unloadIfIdle() async {
+        guard running == 0, !isLive else { return }
+        await unload()
+    }
+
     func unload() async {
         idleTask?.cancel()
         switch loaded {
-        case .parakeet(let manager, _): await manager.cleanup()
         case .nemotron(let manager): await manager.cleanup()
-        case .apple, nil: break
+        case .parakeet, .apple, nil: break
         }
         loaded = nil
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     private func scheduleUnload() {
         idleTask?.cancel()
+        guard running == 0, !isLive else { return }
         switch unloadPolicy {
         case .never: return
         case .afterEach:
@@ -187,7 +231,7 @@ actor TranscriptionService {
         case .afterIdle: break
         }
         idleTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300 * 1_000_000_000)
+            try? await Task.sleep(for: .seconds(EnergyState.profile.asrIdleSeconds))
             guard !Task.isCancelled else { return }
             await self?.unload()
         }
@@ -237,6 +281,27 @@ actor TranscriptionService {
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// Zerlegt Ton an leisen Stellen.
+nonisolated enum AudioPieces {
+    /// Stücke von etwa `seconds`. Geschnitten wird im Umkreis von zwei Sekunden dort, wo es am leisesten ist, damit
+    /// kein Wort zerfällt. Der letzte Rest bleibt am vorigen Stück, wenn er kürzer als ein halbes ist.
+    static func split(_ samples: [Float], sampleRate: Int, seconds: Double) -> [Range<Int>] {
+        let length = max(1, Int(seconds * Double(sampleRate))), radius = min(length / 4, 2 * sampleRate), window = max(1, sampleRate / 10)
+        var pieces: [Range<Int>] = [], start = 0
+        while samples.count - start > length + length / 2 {
+            let target = start + length
+            var quietest = target, lowest = Float.infinity
+            for begin in stride(from: target - radius, through: min(samples.count, target + radius) - window, by: window / 2) {
+                let energy = samples[begin..<begin + window].reduce(Float(0)) { $0 + $1 * $1 }
+                if energy < lowest { (lowest, quietest) = (energy, begin + window / 2) }
+            }
+            pieces.append(start..<quietest)
+            start = quietest
+        }
+        return pieces + [start..<samples.count]
     }
 }
 
@@ -340,6 +405,7 @@ final class DictationRecorder: ObservableObject {
         isRecording = false
         level = 0
         _ = sink.take()
+        Task { await TranscriptionService.shared.cancelLive() }
     }
 
     enum DictationError: LocalizedError {

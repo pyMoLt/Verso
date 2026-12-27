@@ -99,10 +99,11 @@ struct SettingsRowLayout: Layout {
     private let rowSpacing: CGFloat = 8
 
     private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (label: CGSize, control: CGSize, stacked: Bool) {
-        let half = subviews[1].sizeThatFits(ProposedViewSize(width: width * 0.55, height: nil))
-        if half.width + spacing + minLabelWidth <= width {
-            let label = subviews[0].sizeThatFits(ProposedViewSize(width: width - half.width - spacing, height: nil))
-            return (label, half, false)
+        // Nach der natürlichen Breite: Ein Bedienelement, das sich schieben lässt, meldete sonst jede Breite als genug.
+        let ideal = subviews[1].sizeThatFits(.unspecified)
+        if ideal.width + spacing + minLabelWidth <= width {
+            let label = subviews[0].sizeThatFits(ProposedViewSize(width: width - ideal.width - spacing, height: nil))
+            return (label, subviews[1].sizeThatFits(ProposedViewSize(width: ideal.width, height: nil)), false)
         }
         let full = ProposedViewSize(width: width, height: nil)
         return (subviews[0].sizeThatFits(full), subviews[1].sizeThatFits(full), true)
@@ -283,8 +284,34 @@ struct SoftDropdownMenu<MenuContent: View>: View {
     }
 }
 
-/// „Erweitert“-Bereich der Einstellungsseiten: standardmäßig offen, damit nichts versteckt ist
-/// (`isInitiallyExpanded: false` für Optionales, dessen Untertitel den Stand nennt). Verso merkt sich den Zustand je Bereich.
+/// Auswahl aus einer Liste im selben Stil wie die übrigen Menüs; wächst mit der Schriftgröße.
+struct SettingsPicker<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let label: (Value) -> String
+    var symbol: ((Value) -> String)?
+    var width: CGFloat = 190
+
+    var body: some View {
+        SoftDropdownMenu(label: label(selection), icon: symbol?(selection), width: width) {
+            ForEach(options, id: \.self) { option in
+                Button { selection = option } label: {
+                    if option == selection {
+                        Label(label(option), systemImage: "checkmark")
+                    } else if let symbol {
+                        Label(label(option), systemImage: symbol(option))
+                    } else {
+                        Text(label(option))
+                    }
+                }
+            }
+        }
+        .accessibilityValue(label(selection))
+    }
+}
+
+/// „Erweitert“-Bereich der Einstellungsseiten: zugeklappt, bis man ihn öffnet. Die Suche klappt ihn auf, wenn der
+/// Treffer darin liegt. Verso merkt sich den Zustand je Bereich.
 struct SettingsDisclosureSection<Content: View>: View {
     let title: String
     var subtitle: String? = nil
@@ -296,7 +323,7 @@ struct SettingsDisclosureSection<Content: View>: View {
     @Environment(\.settingsHighlightSection) private var highlightSection
 
     init(title: String, subtitle: String? = nil, icon: String = "slider.horizontal.2.square", tint: Color = DS.Accent.indigo,
-         help: String? = nil, isInitiallyExpanded: Bool = true, @ViewBuilder content: @escaping () -> Content) {
+         help: String? = nil, isInitiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
@@ -328,10 +355,12 @@ struct SettingsDisclosureSection<Content: View>: View {
                             Text(subtitle)
                                 .uiFont(size: 11.5)
                                 .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
-                    Spacer()
+                    Spacer(minLength: DS.Space.s)
 
                     HStack(spacing: 4) {
                         Text(isExpanded ? L("Ausblenden") : L("Einblenden"))
@@ -344,6 +373,7 @@ struct SettingsDisclosureSection<Content: View>: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(DS.Surface.control))
+                    .fixedSize()
                 }
                 .padding(.horizontal, DS.Space.l + 2)
                 .padding(.vertical, DS.Space.m)
@@ -373,7 +403,7 @@ func stepperBadge<V: Strideable>(_ text: String, value: Binding<V>, range: Close
     HStack(spacing: DS.Space.s) {
         Text(text)
             .uiFont(.caption, weight: .semibold, design: .monospaced)
-            .foregroundStyle(DS.Accent.indigo)
+            .foregroundStyle(DS.Ink.text(DS.Accent.indigo))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(DS.Surface.control))
@@ -381,7 +411,6 @@ func stepperBadge<V: Strideable>(_ text: String, value: Binding<V>, range: Close
             .labelsHidden()
     }
 }
-
 
 /// Regler für einen Feinwert aus `Tuning`; die Grenzen stehen dort.
 struct TuningStepper: View {
@@ -400,10 +429,32 @@ struct TuningStepper: View {
     }
 
     var body: some View {
-        stepperBadge("\(viewModel.tuning[keyPath: value].formatted(.number.locale(Loc.locale)))" + (unit.isEmpty ? "" : " " + unit),
+        stepperBadge(Loc.number(viewModel.tuning[keyPath: value]) + (unit.isEmpty ? "" : " " + unit),
                      value: Binding(get: { viewModel.tuning[keyPath: value] },
                                     set: { viewModel.tuning[keyPath: value] = min(max($0, range.lowerBound), range.upperBound) }),
                      range: range, step: step)
+    }
+}
+
+/// Überschrift innerhalb eines aufklappbaren Bereichs.
+struct SettingsHeading: View {
+    let text: String
+    var body: some View {
+        Text(text).uiFont(size: 13.5, weight: .semibold, design: .rounded).foregroundStyle(DS.Ink.primary)
+            .accessibilityAddTraits(.isHeader)
+            .modifier(SearchHighlight(title: text))
+    }
+}
+
+/// Hinweis auf Seiten, deren Funktion in der schlichten Oberfläche ruht.
+struct SimplifiedModeBanner: View {
+    @ObservedObject var viewModel: ChatViewModel
+    let text: String
+
+    var body: some View {
+        if viewModel.isSimplified {
+            SettingsPointer(text: text, button: L("Darstellung")) { viewModel.openSettings(tab: SettingsTab.appearance.rawValue) }
+        }
     }
 }
 

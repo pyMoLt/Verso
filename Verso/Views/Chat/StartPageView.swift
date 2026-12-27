@@ -4,6 +4,9 @@ import SwiftUI
 enum ChatTemplate: CaseIterable {
     case plan, quiz, simple, diagram, summary
 
+    /// Ohne Lernplan und Abfragen in der schlichten Oberfläche.
+    static func available(isSimplified: Bool) -> [ChatTemplate] { isSimplified ? [.simple, .diagram, .summary] : allCases }
+
     var title: String {
         switch self {
         case .plan: L("Lernplan")
@@ -47,8 +50,40 @@ struct StartPageView: View {
     private static let labelWidth: CGFloat = 104
 
     var body: some View {
+        if viewModel.isSimplified { simplified } else { full }
+    }
+
+    /// Schlicht: Frage, Aufnahme, letzte Chats und drei allgemeine Vorlagen.
+    private var simplified: some View {
+        let chats = viewModel.startPageContent().recentChats
+        return VStack(spacing: DS.Space.xl) {
+            question
+            Button(action: onScreenshot) {
+                Label(L("Screenshot aufnehmen"), systemImage: "camera.viewfinder")
+                    .uiFont(size: 15, weight: .semibold, design: .rounded)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 11)
+                    .background(Capsule().fill(DS.Accent.brandGradient))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            if !chats.isEmpty { recentBlock(chats) }
+            WrapLayout(spacing: DS.Space.s) {
+                ForEach(ChatTemplate.available(isSimplified: true), id: \.self) { template in
+                    chip(template.title, icon: template.symbol) { onPrefill(template.prompt) }
+                }
+            }
+        }
+        .padding(.vertical, DS.Space.xxl)
+        .padding(.horizontal, DS.Space.l)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity, minHeight: 350)
+    }
+
+    private var full: some View {
         let content = viewModel.startPageContent()
-        VStack(spacing: DS.Space.xl) {
+        return VStack(spacing: DS.Space.xl) {
             question
             VStack(alignment: .leading, spacing: DS.Space.xl) {
                 if !content.recentChats.isEmpty { recentBlock(content.recentChats) }
@@ -71,7 +106,7 @@ struct StartPageView: View {
             Text(L("Was möchtest du verstehen?"))
                 .uiFont(size: 22, weight: .semibold, design: .rounded)
                 .accessibilityAddTraits(.isHeader)
-            Text(L("Frage stellen, Screenshot oder Datei – das Thema ordnet Verso zu."))
+            Text(viewModel.isSimplified ? L("Frage stellen, Screenshot oder Datei.") : L("Frage stellen, Screenshot oder Datei – das Thema ordnet Verso zu."))
                 .uiFont(size: 13, design: .rounded)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -84,7 +119,7 @@ struct StartPageView: View {
         VStack(alignment: .leading, spacing: 2) {
             blockTitle(L("Weiter, wo du warst")).padding(.bottom, 2)
             ForEach(chats) { chat in
-                RecentChatRow(title: chat.displayTitle, topic: viewModel.topic(for: chat), time: relative(chat.lastActivityDate)) {
+                RecentChatRow(title: chat.displayTitle, topic: viewModel.isSimplified ? nil : viewModel.topic(for: chat), showsTopic: !viewModel.isSimplified, time: relative(chat.lastActivityDate)) {
                     viewModel.activeSessionId = chat.id
                 }
             }
@@ -219,6 +254,7 @@ struct StartPageView: View {
 private struct RecentChatRow: View {
     let title: String
     let topic: Topic?
+    var showsTopic = true
     let time: String
     let action: () -> Void
     @State private var isHovered = false
@@ -226,7 +262,7 @@ private struct RecentChatRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: DS.Space.s) {
-                TopicDot(color: topic?.color.color ?? NoTopicStyle.color, hollow: topic == nil, symbol: topic?.symbol)
+                if showsTopic { TopicDot(color: topic?.color.color ?? NoTopicStyle.color, hollow: topic == nil, symbol: topic?.symbol) }
                 Text(title).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: DS.Space.m)
                 Text(topic.map { "\($0.name) · \(time)" } ?? time)

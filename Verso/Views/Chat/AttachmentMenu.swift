@@ -36,6 +36,7 @@ struct AttachmentMenuAnchor: NSViewRepresentable {
     let request: Int
     /// Dokumente anderer Chats desselben Themas („Material“).
     let documents: () -> [DocumentAttachment]
+    let templates: [ChatTemplate]
     let onReuse: (DocumentAttachment) -> Void
     let onChooseFile: () -> Void
     let onTemplate: (ChatTemplate) -> Void
@@ -49,6 +50,7 @@ struct AttachmentMenuAnchor: NSViewRepresentable {
 
     func updateNSView(_ view: ContinuityCameraView, context: Context) {
         view.documents = documents
+        view.templates = templates
         view.onReuse = onReuse
         view.onChooseFile = onChooseFile
         view.onTemplate = onTemplate
@@ -62,6 +64,7 @@ struct AttachmentMenuAnchor: NSViewRepresentable {
 
 final class ContinuityCameraView: NSView, NSMenuDelegate, NSServicesMenuRequestor {
     var documents: () -> [DocumentAttachment] = { [] }
+    var templates = ChatTemplate.allCases
     var onReuse: (DocumentAttachment) -> Void = { _ in }
     private var offered: [DocumentAttachment] = []
     var onChooseFile: () -> Void = {}
@@ -126,7 +129,7 @@ final class ContinuityCameraView: NSView, NSMenuDelegate, NSServicesMenuRequesto
         let templates = NSMenuItem(title: L("Vorlage"), action: nil, keyEquivalent: "")
         templates.image = NSImage(systemSymbolName: "text.badge.plus", accessibilityDescription: nil)
         let choices = NSMenu()
-        for template in ChatTemplate.allCases {
+        for template in self.templates {
             let item = ClosureMenuItem(title: template.title) { [weak self] in self?.restoreFocus(); self?.onTemplate(template) }
             item.image = NSImage(systemSymbolName: template.symbol, accessibilityDescription: nil)
             choices.addItem(item)

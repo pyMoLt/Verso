@@ -75,8 +75,8 @@ nonisolated enum HuggingFaceAccount {
     static let tokenSettingsURL = URL(string: "https://huggingface.co/settings/tokens")!
 
     /// Lädt eine Datei eines Repos nach `destination` (mit Token, falls vorhanden).
-    static func download(repo: String, file: String, to destination: URL, session: URLSession = .shared) async throws {
-        guard let url = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(file)") else { throw URLError(.badURL) }
+    static func download(repo: String, revision: String = "main", file: String, to destination: URL, session: URLSession = .shared) async throws {
+        guard let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file)") else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.timeoutInterval = 120
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

@@ -135,17 +135,17 @@ struct FlashcardEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             Text(isNew ? L("Neue Karte") : L("Karte bearbeiten")).uiFont(.headline)
-            HStack(spacing: DS.Space.m) {
-                Picker(L("Thema"), selection: $card.topicId) {
-                    Text(L("Ohne Thema")).tag(UUID?.none)
-                    ForEach(viewModel.rootTopics) { topic in
-                        Text(topic.name).tag(UUID?.some(topic.id))
-                        ForEach(viewModel.subtopics(of: topic.id)) { sub in Text("   " + sub.name).tag(UUID?.some(sub.id)) }
-                    }
+            // Große Schrift: Thema und Kartenart untereinander.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DS.Space.m) {
+                    topicPicker
+                    Spacer(minLength: 0)
+                    kindPicker.fixedSize()
                 }
-                .frame(maxWidth: 260)
-                PillPicker(options: FlashcardKind.allCases, selection: $card.kind,
-                           label: { $0 == .basic ? L("Frage und Antwort") : L("Lückentext") }, compact: true)
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    topicPicker
+                    kindPicker
+                }
             }
             if let imageID = card.imageID, card.occlusion == nil {
                 HStack(alignment: .top, spacing: DS.Space.s) {
@@ -167,7 +167,7 @@ struct FlashcardEditor: View {
                 .padding(6).background(RoundedRectangle(cornerRadius: DS.Radius.small).fill(DS.Surface.control))
             HStack {
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(L("Sichern")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
@@ -175,7 +175,27 @@ struct FlashcardEditor: View {
             }
         }
         .padding(DS.Space.l)
-        .frame(width: 500)
+        .frame(maxWidth: 500)
+    }
+
+    private var topicPicker: some View {
+        HStack(spacing: DS.Space.s) {
+            Text(L("Thema")).uiFont(.body)
+            SettingsPicker(options: topicChoices, selection: $card.topicId, label: { id in
+                guard let topic = viewModel.topic(id: id) else { return L("Ohne Thema") }
+                return topic.parentId == nil ? topic.name : "– " + topic.name
+            }, width: 170)
+        }
+    }
+
+    /// Themen, jeweils gefolgt von ihren Unterthemen.
+    private var topicChoices: [UUID?] {
+        [nil] + viewModel.rootTopics.flatMap { topic in [topic.id] + viewModel.subtopics(of: topic.id).map(\.id) }
+    }
+
+    private var kindPicker: some View {
+        PillPicker(options: FlashcardKind.allCases, selection: $card.kind,
+                   label: { $0 == .basic ? L("Frage und Antwort") : L("Lückentext") }, compact: true)
     }
 
     private var isValid: Bool {
@@ -252,7 +272,7 @@ struct MistakeLogView: View {
                 }
             }
         }
-        .padding(DS.Space.l)
+        .padding(.vertical, DS.Space.l)
     }
 
     private func row(_ entry: MistakeEntry) -> some View {

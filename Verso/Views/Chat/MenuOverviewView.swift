@@ -253,20 +253,34 @@ struct MenuOverviewView: View {
         }
     }
 
+    /// Mit großer Schrift bleiben nur die Symbole; die Namen brächen sonst mitten im Wort um.
     private var footer: some View {
-        HStack(spacing: DS.Space.xs) {
-            footerButton("macwindow", L("Hauptfenster"), actions.openMain)
-            footerButton("gearshape", L("Einstellungen"), actions.settings)
-            Spacer(minLength: 0)
-            footerButton("power", L("Beenden"), actions.quit)
+        ViewThatFits(in: .horizontal) {
+            footerRow(titles: true)
+            footerRow(titles: false)
         }
     }
 
-    private func footerButton(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).uiFont(size: 11.5, weight: .medium, design: .rounded)
-                .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+    private func footerRow(titles: Bool) -> some View {
+        HStack(spacing: 0) {
+            footerButton("macwindow", L("Hauptfenster"), titles, actions.openMain)
+            footerButton("gearshape", L("Einstellungen"), titles, actions.settings)
+            Spacer(minLength: 0)
+            footerButton("power", L("Beenden"), titles, actions.quit)
         }
+    }
+
+    private func footerButton(_ symbol: String, _ title: String, _ showsTitle: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                if showsTitle { Text(title).lineLimit(1).fixedSize() }
+            }
+            .uiFont(size: 11.5, weight: .medium, design: .rounded)
+            .padding(.horizontal, 7).padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .help(title)
+        .accessibilityLabel(title)
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
     }

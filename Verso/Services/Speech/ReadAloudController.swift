@@ -16,6 +16,8 @@ struct ReadAloudMessageAudio {
     var durations: [Int: Double] = [:]
     /// Es kann noch Text dazukommen (laufende Antwort, Dokument im Overlay): Am Ende wird gewartet statt beendet.
     var isOpen = false
+    /// Stimme je Sprache. Sie bleibt für die ganze Nachricht gleich, bis der Nutzer eine andere wählt.
+    var voices: [SpeechLanguage: SpeechVoice] = [:]
 
     var seconds: Double { audio.values.reduce(0) { $0 + $1.duration } }
 
@@ -47,6 +49,22 @@ struct ReadAloudCache {
     }
 
     var seconds: Double { messages.values.reduce(0) { $0 + $1.seconds } }
+
+    /// Neue Stimme: Ton der bisherigen verwerfen. Liefert die Nachrichten, bei denen sich etwas geändert hat.
+    mutating func revoice(_ voice: (SpeechLanguage) -> SpeechVoice?) -> Set<UUID> {
+        var changed: Set<UUID> = []
+        for (id, message) in messages {
+            let languages = Set(message.voices.filter { voice($0.key)?.id != $0.value.id }.keys)
+            guard !languages.isEmpty else { continue }
+            changed.insert(id)
+            for (index, segment) in message.segments.enumerated() where languages.contains(segment.language) {
+                messages[id]?.audio[index] = nil
+                messages[id]?.durations[index] = nil
+            }
+            languages.forEach { messages[id]?.voices[$0] = nil }
+        }
+        return changed
+    }
 
     /// Älteste Nachrichten verwerfen, bis die Grenze (Sekunden Audio) passt; die laufende bleibt.
     mutating func trim(keeping current: UUID?, limit: Double) {
@@ -105,7 +123,13 @@ final class ReadAloudController: ObservableObject {
     @Published private(set) var messageId: UUID?
     @Published private(set) var sessionId: UUID?
     /// Bewusst nicht @Published (siehe `ReadAloudClock`).
-    private(set) var currentSegment = 0 { didSet { if currentSegment != oldValue { place.move(to: .init(segment: currentSegment)) } } }
+    private(set) var currentSegment = 0 {
+        didSet {
+            guard currentSegment != oldValue else { return }
+            place.move(to: .init(segment: currentSegment))
+            moved()
+        }
+    }
     let clock = ReadAloudClock()
     let place = ReadAloudPlace()
     /// Alles Bekannte ist gelesen, es fehlt neuer Text.
@@ -113,13 +137,17 @@ final class ReadAloudController: ObservableObject {
     @Published var speed: Double = 1.0 { didSet { player.rate = Float(speed) } }
     @Published var errorMessage: String?
 
-    var settings = ReadAloudSettings()
+    var settings = ReadAloudSettings() {
+        didSet { if settings.voices != oldValue.voices { voiceChanged() } }
+    }
     var appLanguage: SpeechLanguage = .de
 
     private let player = ReadAloudPlayer()
     private var cache = ReadAloudCache()
     private var generationTask: Task<Void, Never>?
     private var isGenerating = false
+    /// Die Erzeugung wartet hier, wenn genug Sätze bereitliegen.
+    private var movement: CheckedContinuation<Void, Never>?
     private var endedFollowing: UUID?
     private var ticker: Timer?
     private var lastHighlight: (segment: Int, word: Int)?
@@ -224,7 +252,7 @@ final class ReadAloudController: ObservableObject {
         guard messageId == id, isActive else { return }
         if !isReadingDocument { ReadAloudHighlighter.shared.prepare(messageId: id, probes: self.segments.map(\.display)) }
         isWaitingForText = false
-        if !isGenerating { generate(messageId: id, from: currentSegment) }
+        if isGenerating { moved() } else { generate(messageId: id, from: currentSegment) }
         beginIfReady()
     }
 
@@ -267,19 +295,26 @@ final class ReadAloudController: ObservableObject {
         state = .preparing
     }
 
+    /// Stimme des laufenden Satzes.
+    var currentVoice: SpeechVoice? {
+        let language = currentLanguage
+        return messageId.flatMap { cache[$0]?.voices[language] } ?? SpeechEngineHost.shared.voice(for: language, settings: settings)
+    }
+
     /// Sprache des laufenden Satzes (für die Stimmwahl in der Leiste).
     var currentLanguage: SpeechLanguage {
         guard let messageId, let entry = cache[messageId], entry.segments.indices.contains(currentSegment) else { return appLanguage }
         return entry.segments[currentSegment].language
     }
 
-    /// Neue Stimme: Erzeugtes verwerfen und ab dem laufenden Satz neu sprechen.
-    func voiceChanged() {
-        guard isActive, let messageId, cache[messageId] != nil else { return }
-        cache[messageId]?.audio = [:]
-        cache[messageId]?.durations = [:]
+    /// Neue Stimme: Erzeugtes verwerfen, auch in früher vorgelesenen Antworten. Was gerade läuft, spricht ab dem
+    /// laufenden Satz neu.
+    private func voiceChanged() {
+        let changed = cache.revoice { SpeechEngineHost.shared.voice(for: $0, settings: settings) }
+        guard isActive, let messageId, changed.contains(messageId), let entry = cache[messageId] else { return }
         player.reset()
         player.rate = Float(speed)
+        for (index, audio) in entry.audio { player.add(audio, index: index) }
         lastHighlight = nil
         timing = nil
         state = .preparing
@@ -433,61 +468,145 @@ final class ReadAloudController: ObservableObject {
             .flatMap { SpeechModelStore.shared.realtimeFactors[$0.engine.rawValue] } ?? 2
     }
 
-    /// Wartet, bis im Speicher Platz für den nächsten Satz ist. `false`: dieser Satz wird nicht mehr gebraucht.
-    private func makeRoom(for index: Int, messageId: UUID) async -> Bool {
-        while !Task.isCancelled, let entry = cache[messageId], entry.seconds >= keepSeconds {
-            if let evicted = cache.evict(in: messageId, playing: currentSegment, for: index) { player.remove(evicted); continue }
-            guard index > currentSegment else { return false }
-            beginIfReady()
-            try? await Task.sleep(for: .milliseconds(500))
+    /// Macht Platz für den nächsten Satz. `false`: Der Speicher ist voll mit Sätzen, die noch gebraucht werden.
+    private func makeRoom(for index: Int, messageId: UUID) -> Bool {
+        while let entry = cache[messageId], entry.seconds >= keepSeconds {
+            guard let evicted = cache.evict(in: messageId, playing: currentSegment, for: index) else { return false }
+            player.remove(evicted)
         }
-        return !Task.isCancelled
+        return true
     }
 
-    /// Erzeugt zuerst rund um die Startstelle, dann bis zum Ende, dann den Anfang (`ReadAloudPreparer.order`).
+    /// Wie weit im Voraus erzeugt wird. „Erst ganz erzeugen“ hat keine Grenze. Sonst genügen wenige Sätze; nur eine
+    /// Stimme, die langsamer spricht als abgespielt wird, bekommt so viel Vorlauf, dass sie nicht stockt.
+    private func lookahead(_ entry: ReadAloudMessageAudio, settings: ReadAloudSettings) -> Int? {
+        // Wächst der Text noch, gibt es kein „ganz erzeugt“: Dann gilt der Vorlauf.
+        let mode: ReadAloudStart = settings.start == .complete && entry.isOpen ? .buffered : settings.start
+        if mode == .complete { return nil }
+        let window = EnergyState.profile.ttsLookahead
+        guard mode == .buffered, currentSegment < entry.segments.count else { return window }
+        let (ahead, missing) = outlook(entry)
+        let isEnough = ReadAloudLead.isEnough(ahead: ahead, missing: missing.map { ReadAloudLead.estimate(entry.segments[$0]) },
+                                              factor: generationFactor(entry.segments[currentSegment].language) * 0.8, speed: speed)
+        return isEnough ? window : max(window, entry.segments.count)
+    }
+
+    /// Wartet, bis die Wiedergabe weiterrückt oder Text dazukommt.
+    private func waitForMovement() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume() }
+                moved()
+                movement = continuation
+            }
+        } onCancel: { Task { @MainActor [weak self] in self?.moved() } }
+    }
+
+    private func moved() {
+        let waiting = movement
+        movement = nil
+        waiting?.resume()
+    }
+
+    private struct Generated: Sendable {
+        var index: Int
+        var seconds: Double
+        var result: Result<SynthesizedAudio, Error>
+    }
+
+    /// Erzeugt den laufenden Satz und die nächsten, bei schnellen Stimmen mehrere zugleich.
     private func generate(messageId: UUID, from start: Int) {
         generationTask?.cancel()
         guard cache[messageId] != nil else { return }
         let settings = self.settings
         isGenerating = true
         generationTask = Task { [weak self] in
-            var skipped: Set<Int> = []
-            var retried: Set<Int> = [], failedInARow = 0
-            // Die Reihenfolge jedes Mal neu bestimmen: Es können Sätze dazugekommen sein.
-            while !Task.isCancelled, let self, let entry = self.cache[messageId] {
-                guard let index = ReadAloudPreparer.order(from: start, count: entry.segments.count)
-                    .first(where: { entry.audio[$0] == nil && !skipped.contains($0) }) else { self.isGenerating = false; return }
-                let segment = entry.segments[index]
-                guard let voice = SpeechEngineHost.shared.voice(for: segment.language, settings: settings) else {
-                    self.errorMessage = SpeechEngineError.noVoice.localizedDescription
-                    self.stop()
-                    return
+            // Ohne geladenes Modell liest eine Stimme von macOS: Deren Liste muss da sein.
+            await AppleVoiceCache.shared.load()
+            await self?.runGeneration(messageId: messageId, from: start, settings: settings)
+        }
+    }
+
+    /// Die Stimme dieser Nachricht, solange es sie noch gibt.
+    private func voice(for language: SpeechLanguage, in entry: ReadAloudMessageAudio, settings: ReadAloudSettings) -> SpeechVoice? {
+        if let voice = entry.voices[language], VoiceSamplePlayer.isReady(voice) { return voice }
+        return SpeechEngineHost.shared.voice(for: language, settings: settings)
+    }
+
+    private func runGeneration(messageId: UUID, from start: Int, settings: ReadAloudSettings) async {
+        var skipped: Set<Int> = [], retried: Set<Int> = [], running: Set<Int> = []
+        var failedInARow = 0, isWarm = false
+        await withTaskGroup(of: Generated.self) { group in
+            defer { group.cancelAll() }
+            while !Task.isCancelled {
+                var isFull = false
+                // Die Auswahl jedes Mal neu bestimmen: Es können Sätze dazugekommen sein, oder der Nutzer ist gesprungen.
+                while let entry = cache[messageId],
+                      let index = ReadAloudWindow.next(start: start, current: currentSegment, count: entry.segments.count,
+                                                       ahead: lookahead(entry, settings: settings),
+                                                       isDone: { entry.audio[$0] != nil || running.contains($0) || skipped.contains($0) }) {
+                    let segment = entry.segments[index], energy = EnergyState.profile
+                    guard let voice = voice(for: segment.language, in: entry, settings: settings) else {
+                        errorMessage = SpeechEngineError.noVoice.localizedDescription
+                        stop()
+                        return
+                    }
+                    cache[messageId]?.voices[segment.language] = voice
+                    // Der erste Satz bekommt die ganze Leistung: Er entscheidet, wann es losgeht.
+                    let workers = isWarm && voice.engine == .supertonic3 ? PressureGate.workers(energy.ttsWorkers) : 1
+                    guard running.count < workers else { isFull = true; break }
+                    guard makeRoom(for: index, messageId: messageId) else {
+                        guard index > currentSegment else { skipped.insert(index); continue }
+                        beginIfReady()
+                        isFull = true
+                        break
+                    }
+                    running.insert(index)
+                    group.addTask(priority: index <= currentSegment + 1 ? .userInitiated : energy.priority) {
+                        let began = Date()
+                        do {
+                            let audio = try await SpeechEngineHost.shared.synthesize(segment.spoken, voice: voice, speed: settings.speed)
+                            return Generated(index: index, seconds: Date().timeIntervalSince(began), result: .success(audio))
+                        } catch { return Generated(index: index, seconds: 0, result: .failure(error)) }
+                    }
                 }
-                guard await self.makeRoom(for: index, messageId: messageId) else { skipped.insert(index); continue }
-                do {
-                    let audio = try await SpeechEngineHost.shared.synthesize(segment.spoken, voice: voice, speed: settings.speed)
-                    guard !Task.isCancelled, self.messageId == messageId else { return }
+                guard let done = running.isEmpty ? nil : await group.next() else {
+                    guard let entry = cache[messageId] else { return }
+                    // Bis zum Ende erzeugt; kommt Text dazu oder springt der Nutzer zurück, beginnt ein neuer Lauf.
+                    if !isFull, entry.segments.indices.suffix(from: min(currentSegment, entry.segments.count)).allSatisfy({ entry.audio[$0] != nil || skipped.contains($0) }) {
+                        isGenerating = false
+                        return
+                    }
+                    await waitForMovement()
+                    continue
+                }
+                running.remove(done.index)
+                guard !Task.isCancelled, self.messageId == messageId else { return }
+                switch done.result {
+                case .success(let audio):
                     failedInARow = 0
-                    self.store(audio, index: index, messageId: messageId)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self.log.error("Vorlesen: \(error.localizedDescription, privacy: .public)")
+                    isWarm = true
+                    store(audio, index: done.index, messageId: messageId)
+                    // Leiser Betrieb beim Energiesparen: Pause, solange der nächste Satz schon bereitliegt.
+                    let rest = EnergyState.profile.pause(afterWork: done.seconds)
+                    if rest > 0, state == .playing, player.has(currentSegment + 1) { try? await Task.sleep(for: .seconds(rest)) }
+                case .failure(let error):
+                    if error is CancellationError { return }
+                    log.error("Vorlesen: \(error.localizedDescription, privacy: .public)")
                     // Ein misslungener Satz beendet nicht das Vorlesen: noch einmal versuchen, dann überspringen.
-                    if !(error is SpeechEngineError), retried.insert(index).inserted {
+                    if !(error is SpeechEngineError), retried.insert(done.index).inserted {
                         try? await Task.sleep(for: .milliseconds(250))
                         continue
                     }
                     failedInARow += 1
-                    if !(error is SpeechEngineError), failedInARow < 3, self.messageId == messageId {
-                        self.store(SynthesizedAudio(samples: [], sampleRate: ReadAloudPlayer.sampleRate, wordStarts: nil), index: index, messageId: messageId)
+                    if !(error is SpeechEngineError), failedInARow < 3 {
+                        store(SynthesizedAudio(samples: [], sampleRate: ReadAloudPlayer.sampleRate, wordStarts: nil), index: done.index, messageId: messageId)
                         continue
                     }
-                    self.errorMessage = (error as? SpeechEngineError)?.localizedDescription
+                    errorMessage = (error as? SpeechEngineError)?.localizedDescription
                         ?? SpeechEngineError.failed(UserFacingError.reason(error)).localizedDescription
-                    self.isGenerating = false
-                    if self.state == .preparing { self.stop() }
+                    isGenerating = false
+                    if state == .preparing { stop() }
                     return
                 }
             }
@@ -578,6 +697,7 @@ final class ReadAloudController: ObservableObject {
     /// Spricht einen Text und wartet, bis er zu Ende ist (ohne Nachricht, ohne Markierung).
     func speakAndWait(_ text: String, language: SpeechLanguage? = nil) async throws {
         let lang = language ?? settings.fixedLanguage ?? SpeechLanguageDetector.detect(text, previous: nil, fallback: appLanguage)
+        await AppleVoiceCache.shared.load()
         guard let voice = SpeechEngineHost.shared.voice(for: lang, settings: settings) else { throw SpeechEngineError.noVoice }
         try await speakAndWait(text, voice: voice)
     }

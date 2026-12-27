@@ -10,10 +10,9 @@ struct SearchTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            SettingsPointer(text: L("Rechner, Quiz, Dateien und Python stehen unter „Werkzeuge & Python“."), button: L("Werkzeuge & Python")) { viewModel.openSettings(tab: SettingsTab.tools.rawValue) }
             searxngSection
-            pagesSection
-            ResearchSettingsSections(viewModel: viewModel)
+            ResearchSettingsSections(viewModel: viewModel) { pagesSection }
+            SettingsPointer(text: L("Rechner, Quiz, Dateien und Python stehen unter „Werkzeuge & MCP“."), button: L("Werkzeuge & MCP")) { viewModel.openSettings(tab: SettingsTab.toolsAndMCP.rawValue) }
         }
         .onAppear { readsPages = ToolRegistry.shared.tool(named: "browse_url")?.isEnabled ?? false }
         .onChange(of: viewModel.searchEnabled) { _, _ in readsPages = ToolRegistry.shared.tool(named: "browse_url")?.isEnabled ?? false }
@@ -37,11 +36,12 @@ struct SearchTabView: View {
 
     /// Webseiten öffnen, die in der Frage stehen oder die Suche findet.
     private var pagesSection: some View {
-        settingsSection(icon: "doc.text.magnifyingglass", title: L("Webseiten lesen"), tint: DS.Accent.cyan) {
+        SettingsDisclosureSection(title: L("Webseiten lesen"), subtitle: readsPages ? L("An: Links aus Fragen und Treffer der Suche") : L("Aus")) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 SettingsRow(title: L("Das Modell darf Seiten öffnen"), subtitle: L("Links aus deiner Frage und Treffer der Suche. Geht auch ohne Websuche.")) {
                     HStack(spacing: DS.Space.s) {
                         UsageBadge(counts: usage.counts(tool: "browse_url"))
+                        Spacer(minLength: 0)
                         Toggle("", isOn: $readsPages).toggleStyle(.switch).labelsHidden().accessibilityLabel(L("Webseiten lesen"))
                     }
                 }
@@ -51,18 +51,19 @@ struct SearchTabView: View {
                 }
                 SettingsHairline()
                 SettingsRow(title: L("Zeichen je Webseite"), subtitle: L("So viel Text einer Seite bekommt das Modell. Weniger lässt mehr Platz für den Chat.")) {
-                    stepperBadge("\(viewModel.maxBrowseCharacters)", value: $viewModel.maxBrowseCharacters, range: 1_000...100_000, step: 1_000)
+                    stepperBadge(Loc.number(viewModel.maxBrowseCharacters), value: $viewModel.maxBrowseCharacters, range: 1_000...100_000, step: 1_000)
                 }
             }
         }
     }
 }
 
-
 // MARK: - Recherche-Einstellungen
 
-private struct ResearchSettingsSections: View {
+private struct ResearchSettingsSections<Pages: View>: View {
     @ObservedObject var viewModel: ChatViewModel
+    /// Steht als erster der aufklappbaren Bereiche.
+    @ViewBuilder let pages: () -> Pages
     @ObservedObject private var usage = ResearchUsageStore.shared
 
     /// Letzte Nutzung bzw. letzter Fehler von Exa in einer Zeile.
@@ -75,7 +76,6 @@ private struct ResearchSettingsSections: View {
         if let used = entry.lastUsedAt { return L("Zuletzt genutzt \(used.formatted(format)).") }
         return L("Exa springt nur ein, wenn SearXNG zu wenig findet.")
     }
-
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
@@ -90,6 +90,7 @@ private struct ResearchSettingsSections: View {
                         ) {
                             HStack(spacing: DS.Space.s) {
                                 UsageBadge(counts: usage.counts(source))
+                                Spacer(minLength: 0)
                                 Toggle("", isOn: Binding(
                                     get: { viewModel.research.enabledSources.contains(source) },
                                     set: { on in
@@ -105,17 +106,39 @@ private struct ResearchSettingsSections: View {
                             SettingsHairline()
                         }
                     }
+                }
+            }
 
-                    SettingsHairline()
-                        .padding(.vertical, 4)
+            settingsSection(icon: "photo.on.rectangle.angled", title: L("Abbildungen aus der Recherche"), tint: DS.Accent.emerald) {
+                SettingsRow(
+                    title: L("Abbildungen anbieten"),
+                    subtitle: L("Passende Bilder aus Wikipedia, Webseiten und Fachartikeln. Das Modell zeigt eins mit [B#], die App fügt es mit Quelle in die Antwort ein."),
+                    icon: "photo",
+                    tint: DS.Accent.emerald,
+                    help: L("Nur echte Bilder mit Bildunterschrift oder aussagekräftigem Alt-Text, mindestens 200 × 150 Pixel, höchstens 8 MB, keine Logos oder Icons, keine lokalen Adressen. Ist der Reranker an, wählt er die passendsten aus.")
+                ) {
+                    Toggle("", isOn: $viewModel.research.imagesEnabled).toggleStyle(.switch).labelsHidden()
+                }
+            }
 
-                    HStack(alignment: .top, spacing: DS.Space.m) {
+            settingsSection(icon: "arrow.up.arrow.down.circle.fill", title: L("Relevanz der Fundstellen (Reranker)"), tint: DS.Accent.emerald) {
+                SettingsRow(title: L("Reranker: \(RerankerSettings.status(viewModel))"),
+                            subtitle: L("Sortiert Unpassendes aus, bevor es ans Modell geht. Auswählen und laden kannst du ihn unter „Server & KI“.")) {
+                    Button(L("Auswählen …")) { viewModel.openSettings(tab: SettingsTab.serverAndAI.rawValue) }
+                        .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.emerald))
+                }
+            }
+
+            pages()
+
+            SettingsDisclosureSection(title: L("Fach-APIs"), subtitle: L("Kontaktadresse, Wikipedia-Sprache und Foren")) {
+                VStack(alignment: .leading, spacing: DS.Space.m) {
+                    AdaptiveColumns(trailingWidth: 150) {
                         labeledField(L("Kontakt-E-Mail für Fach-APIs (empfohlen)")) {
                             TextField(L("name@beispiel.de"), text: $viewModel.research.apiContactEmail)
                                 .modifier(SettingsFieldStyle())
                                 .settingHelp(L("Wird nur Wikipedia, Europe PMC, arXiv und Stack Exchange als Teil der App-Kennung mitgeschickt. Wikimedia empfiehlt eine Kontaktangabe – das senkt das Risiko, als Bot gesperrt zu werden. Bleibt lokal in den Einstellungen dieses Macs und steht nie im Code."))
                         }
-                        .frame(maxWidth: .infinity)
 
                         labeledField(L("Wikipedia-Sprache")) {
                             SoftDropdownMenu(label: viewModel.research.wikipediaLanguage == "en" ? L("Englisch") : L("Deutsch")) {
@@ -139,10 +162,9 @@ private struct ResearchSettingsSections: View {
                                 }
                             }
                         }
-                        .frame(width: 150)
                     }
 
-                    labeledField(L("Stack-Exchange-Seiten (Kommagetrennt)")) {
+                    labeledField(L("Stack-Exchange-Seiten (durch Komma getrennt)")) {
                         TextField(L("stackoverflow, math, physics"), text: Binding(
                             get: { viewModel.research.stackExchangeSites.joined(separator: ", ") },
                             set: { viewModel.research.stackExchangeSites = Self.list($0) }))
@@ -151,7 +173,7 @@ private struct ResearchSettingsSections: View {
                 }
             }
 
-            settingsSection(icon: ResearchSource.exa.systemImage, title: L("Exa & Brave Fallback"), tint: DS.Accent.amber) {
+            SettingsDisclosureSection(title: L("Exa- und Brave-Fallback"), subtitle: L("Zugänge, Nutzung und ab wann Exa einspringt")) {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     labeledField(L("Exa-API-Key (optional)")) {
                         SecureField(L("Leer = kostenlose Stufe"), text: $viewModel.exaAPIKey)
@@ -175,6 +197,7 @@ private struct ResearchSettingsSections: View {
                         UsageBadge(counts: usage.counts(.exa), tint: DS.Accent.amber)
                     }
 
+                    SettingsHairline()
                     SettingsRow(
                         title: L("Fallback-Schwelle für Exa"),
                         subtitle: L("Exa wird befragt, wenn SearXNG weniger als \(viewModel.research.exaMinWebResults) Treffer liefert.")
@@ -184,33 +207,7 @@ private struct ResearchSettingsSections: View {
                 }
             }
 
-            settingsSection(icon: "arrow.up.arrow.down.circle.fill", title: L("Relevanz der Fundstellen (Reranker)"), tint: DS.Accent.emerald) {
-                RerankerSettings(viewModel: viewModel)
-            }
-
-            settingsSection(icon: "photo.on.rectangle.angled", title: L("Abbildungen aus der Recherche"), tint: DS.Accent.emerald) {
-                SettingsRow(
-                    title: L("Abbildungen anbieten"),
-                    subtitle: L("Passende Bilder aus Wikipedia, Webseiten und Fachartikeln. Das Modell zeigt eins mit [B#], die App fügt es mit Quelle in die Antwort ein."),
-                    icon: "photo",
-                    tint: DS.Accent.emerald,
-                    help: L("Nur echte Bilder mit Bildunterschrift oder aussagekräftigem Alt-Text, mindestens 200 × 150 Pixel, höchstens 8 MB, keine Logos oder Icons, keine lokalen Adressen. Ist der Reranker an, wählt er die passendsten aus.")
-                ) {
-                    Toggle("", isOn: $viewModel.research.imagesEnabled).toggleStyle(.switch).labelsHidden()
-                }
-                if viewModel.research.imagesEnabled {
-                    SettingsHairline()
-                    SettingsRow(title: L("Abbildungen je Suche"), icon: "photo.stack", tint: DS.Accent.emerald) {
-                        TuningStepper(viewModel, \.imagesPerSearch, "imagesPerSearch")
-                    }
-                    SettingsHairline()
-                    SettingsRow(title: L("Abbildungen je Webseite"), icon: "doc.richtext", tint: DS.Accent.emerald) {
-                        TuningStepper(viewModel, \.imagesPerPage, "imagesPerPage")
-                    }
-                }
-            }
-
-            settingsSection(icon: "text.quote", title: L("Beleg-Budget für das Modell"), tint: DS.Accent.blue) {
+            SettingsDisclosureSection(title: L("Beleg-Budget für das Modell"), subtitle: L("Wie viele Textstellen und Abbildungen das Modell bekommt")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     stepper(L("Max. Absätze gesamt"), value: $viewModel.research.maxPassages, range: 2...20)
                     SettingsHairline()
@@ -223,11 +220,21 @@ private struct ResearchSettingsSections: View {
                     stepper(L("Volltexte laden (Seiten)"), value: $viewModel.research.fullTextPages, range: 0...8)
                     SettingsHairline()
                     stepper(L("Treffer pro Quelle"), value: $viewModel.research.resultsPerSource, range: 2...15)
+                    if viewModel.research.imagesEnabled {
+                        SettingsHairline()
+                        SettingsRow(title: L("Abbildungen je Suche"), icon: "photo.stack", tint: DS.Accent.emerald) {
+                            TuningStepper(viewModel, \.imagesPerSearch, "imagesPerSearch")
+                        }
+                        SettingsHairline()
+                        SettingsRow(title: L("Abbildungen je Webseite"), icon: "doc.richtext", tint: DS.Accent.emerald) {
+                            TuningStepper(viewModel, \.imagesPerPage, "imagesPerPage")
+                        }
+                    }
                 }
                 .settingHelp(L("Die Suche schickt nur die relevantesten Absätze mit Quellennummer [W#] an das Modell. Kleinere Werte sparen Kontext, größere geben mehr Material."))
             }
 
-            settingsSection(icon: "checkmark.shield.fill", title: L("Domain-Gewichtung & Filter"), tint: DS.Accent.indigo) {
+            SettingsDisclosureSection(title: L("Domain-Gewichtung & Filter"), subtitle: L("Seiten bevorzugen oder ausschließen")) {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     domainField(L("Vertrauenswürdig (stärkerer Bonus)"), \.trustedDomains)
                     domainField(L("Gute Quellen (leichter Bonus)"), \.goodDomains)
@@ -304,7 +311,7 @@ private struct ResearchSettingsSections: View {
                     SettingsHairline()
 
                     SettingsRow(
-                        title: L("Webseiten-Download Timeout"),
+                        title: L("Webseiten-Download-Timeout"),
                         subtitle: L("Maximalzeit für das Laden einer Webseite oder eines Online-PDFs."),
                         icon: "timer",
                         tint: DS.Accent.cyan,
@@ -377,9 +384,9 @@ private struct ResearchSettingsSections: View {
     private func stepper(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, step: Int = 1) -> some View {
         SettingsRow(title: title) {
             HStack(spacing: DS.Space.s) {
-                Text("\(value.wrappedValue)")
+                Text(Loc.number(value.wrappedValue))
                     .uiFont(.caption, weight: .semibold, design: .monospaced)
-                    .foregroundStyle(DS.Accent.indigo)
+                    .foregroundStyle(DS.Ink.text(DS.Accent.indigo))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(DS.Surface.control))
@@ -439,8 +446,7 @@ struct UsageBadge: View {
     /// 999 → „999“, 1.234 → „1,2k“, 12.345 → „12k“, 1.234.567 → „1,2M“.
     static func compact(_ value: Int) -> String {
         func format(_ v: Double, _ suffix: String) -> String {
-            let text = v < 10 ? String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",") : String(Int(v))
-            return text.replacingOccurrences(of: ",0", with: "") + suffix
+            (v < 10 ? v.formatted(.number.precision(.fractionLength(0...1)).rounded(rule: .down).locale(Loc.locale)) : String(Int(v))) + suffix
         }
         switch value {
         case ..<1_000: return "\(value)"
@@ -449,7 +455,6 @@ struct UsageBadge: View {
         }
     }
 }
-
 
 /// Gerade pausierte Recherche-Quellen mit „Pause aufheben“.
 private struct PausedSourcesList: View {

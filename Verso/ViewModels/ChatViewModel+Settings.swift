@@ -78,6 +78,8 @@ extension ChatViewModel {
         settings.defaultAnswerMode = defaultAnswerMode
         settings.modesWithoutThinking = modesWithoutThinking
         settings.backgroundProfileID = backgroundProfileID
+        settings.backgroundModelSource = backgroundModelSource
+        settings.localBackgroundModelID = localBackgroundModelID
         settings.explainThinking = explainThinking
         settings.workspaceUnusedDays = workspaceUnusedDays
         settings.pythonPlotDpi = pythonPlotDpi
@@ -108,6 +110,9 @@ extension ChatViewModel {
         settings.tuning = tuning
         settings.overlay = overlaySettings
         settings.overlayEnabled = overlayEnabled
+        settings.energy = energy
+        settings.interfaceMode = interfaceMode
+        settings.simplifiedChatMode = simplifiedChatMode
         settings.transcriptionLanguage = transcriptionLanguage
         return settings
     }
@@ -200,6 +205,9 @@ extension ChatViewModel {
         tuning = s.tuning
         overlaySettings = s.overlay
         overlayEnabled = s.overlayEnabled
+        energy = s.energy
+        interfaceMode = s.interfaceMode
+        simplifiedChatMode = s.simplifiedChatMode
         transcriptionLanguage = s.transcriptionLanguage
         disableThinkingForBackgroundJobs = s.disableThinkingForBackgroundJobs
         autoCompactSuggestionsEnabled = s.autoCompactSuggestionsEnabled
@@ -235,6 +243,8 @@ extension ChatViewModel {
         defaultAnswerMode = s.defaultAnswerMode
         modesWithoutThinking = s.modesWithoutThinking
         backgroundProfileID = s.backgroundProfileID
+        backgroundModelSource = s.backgroundModelSource
+        localBackgroundModelID = s.localBackgroundModelID
         explainThinking = s.explainThinking
         workspaceUnusedDays = s.workspaceUnusedDays
         pythonPlotDpi = s.pythonPlotDpi
@@ -357,7 +367,7 @@ extension ChatViewModel {
             case .httpStatus(let code):
                 return L("✗ SearXNG antwortet mit HTTP \(code) – ungewöhnlich. Instanz-Logs prüfen (docker logs <Container>).")
             case .notSearXNG:
-                return L("✗ Es antwortet ein Server, aber keine SearXNG-JSON-Suche. Ist die URL die Basis-Instanz (z.B. http://127.0.0.1:8082) und nicht versehentlich ein anderer Dienst?")
+                return L("✗ Es antwortet ein Server, aber keine SearXNG-JSON-Suche. Ist die URL die Basis-Instanz (z. B. http://127.0.0.1:8082) und nicht versehentlich ein anderer Dienst?")
             case .invalidURL:
                 return L("✗ Ungültige URL – erwartetes Format: http://127.0.0.1:8082")
             }
@@ -476,7 +486,10 @@ extension ChatViewModel {
         guard profiles.count > 1 else { return } // immer mindestens ein Profil behalten
         profiles.removeAll(where: { $0.id == id })
         if fallbackProfileID == id { fallbackProfileID = nil }
-        if backgroundProfileID == id { backgroundProfileID = nil }
+        if backgroundProfileID == id {
+            backgroundProfileID = nil
+            if backgroundModelSource == .otherEndpoint { backgroundModelSource = .sameEndpoint }
+        }
         if research.rerankerProfileID == id { research.rerankerProfileID = nil }
         if activeProfileID == id { activeProfileID = profiles.first?.id }
         KeychainStore.deleteAPIKey(forProfileID: id) // Schlüsselbund-Eintrag mit entfernen
@@ -501,7 +514,6 @@ extension ChatViewModel {
         NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
     }
 
-
     // MARK: - Standardwerte wiederherstellen
 
     /// Setzt nur technische Parameter (Grenzwerte, Timeouts, Budgets) auf die Standardwerte.
@@ -523,6 +535,7 @@ extension ChatViewModel {
         workspaceResetOnArchive = d.workspaceResetOnArchive
         defaultAnswerMode = d.defaultAnswerMode
         overlaySettings = d.overlay
+        energy = d.energy
         modesWithoutThinking = d.modesWithoutThinking
         workspaceUnusedDays = d.workspaceUnusedDays
         pythonPlotDpi = d.pythonPlotDpi
@@ -584,5 +597,17 @@ extension ChatViewModel {
 
     var activeSession: ChatSession? {
         sessions.first(where: { $0.id == activeSessionId })
+    }
+}
+
+extension ChatViewModel {
+    /// Ein Profil zum Bearbeiten, nach seiner Kennung gesucht: Wird es gelöscht, während seine Felder noch zu sehen
+    /// sind, liest das Binding den letzten Stand, statt an einer verschobenen Stelle der Liste zu landen.
+    func binding(for profile: EndpointProfile) -> Binding<EndpointProfile> {
+        Binding(get: { [weak self] in self?.profiles.first { $0.id == profile.id } ?? profile },
+                set: { [weak self] value in
+                    guard let self, let index = self.profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+                    self.profiles[index] = value
+                })
     }
 }

@@ -42,32 +42,20 @@ struct LearningModeTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            settingsSection(icon: "brain.head.profile", title: L("Aktiver Lernmodus"), tint: DS.Accent.amber) {
-                VStack(alignment: .leading, spacing: DS.Space.xs) {
-                    ForEach(LearningStyle.allCases, id: \.self) { style in
-                        let isSelected = viewModel.learningStyle == style
-                        Button {
-                            viewModel.learningStyle = style
-                            selectedPromptStyle = style
-                        } label: {
-                            HStack(spacing: DS.Space.s) {
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .uiFont(size: 15, weight: .semibold)
-                                    .foregroundStyle(isSelected ? DS.Ink.accent : .secondary.opacity(0.5))
-                                Text(L(dynamic: style.rawValue))
-                                    .uiFont(.subheadline, weight: isSelected ? .semibold : .regular, design: .rounded)
-                                    .foregroundStyle(DS.Ink.primary)
-                                Spacer()
+            SimplifiedModeBanner(viewModel: viewModel, text: L("Die schlichte Oberfläche zeigt weder Karten noch Themen. Der Lernmodus gilt weiter, alles andere wartet auf die vollständige Oberfläche."))
+            settingsSection(icon: "brain.head.profile", title: L("Lernmodus"), tint: DS.Accent.amber) {
+                SettingsRow(title: L("Aktiver Lernmodus"), subtitle: L("Wie Verso erklärt. Lässt sich auch oben im Chat wechseln.")) {
+                    SoftDropdownMenu(label: L(dynamic: viewModel.learningStyle.rawValue), icon: viewModel.learningStyle.symbol, iconTint: DS.Accent.amber) {
+                        ForEach(LearningStyle.allCases, id: \.self) { style in
+                            Button {
+                                viewModel.learningStyle = style
+                                selectedPromptStyle = style
+                            } label: {
+                                Label(L(dynamic: style.rawValue), systemImage: viewModel.learningStyle == style ? "checkmark" : style.symbol)
                             }
-                            .padding(.horizontal, DS.Space.m)
-                            .padding(.vertical, 9)
-                            .background(
-                                RoundedRectangle(cornerRadius: DS.Radius.small, style: .continuous)
-                                    .fill(isSelected ? DS.Surface.selection : DS.Surface.control.opacity(0.55))
-                            )
                         }
-                        .buttonStyle(.plain)
                     }
+                    .frame(minWidth: 160, idealWidth: 250, maxWidth: 250)
                 }
             }
 
@@ -81,12 +69,13 @@ struct LearningModeTabView: View {
                     HStack(spacing: DS.Space.s) {
                         Slider(value: $viewModel.flashcardRetention, in: 0.80...0.97, step: 0.01)
                             .frame(width: 140)
-                        Text("\(Int((viewModel.flashcardRetention * 100).rounded())) %")
+                        Text(Loc.percent(Int((viewModel.flashcardRetention * 100).rounded())))
                             .uiFont(size: 12, weight: .medium, design: .monospaced)
                             .lineLimit(1).fixedSize().frame(minWidth: 40, alignment: .trailing)
                     }
                     .settingHelp(L("Wiederholungsplanung nach FSRS-5 (wie Anki). 90 % ist der empfohlene Standard; 85 % spart Zeit, 95 % verdoppelt etwa die Wiederholungen."))
                 }
+                SettingsHairline()
                 SettingsRow(
                     title: L("Erinnerung ans Lernen"),
                     subtitle: L("Eine Mitteilung zur gewählten Uhrzeit – nur an Tagen, an denen Karten fällig sind."),
@@ -107,82 +96,6 @@ struct LearningModeTabView: View {
                     Text(L("Mitteilungen sind für Verso ausgeschaltet. Erlaube sie in den Systemeinstellungen unter Mitteilungen."))
                         .uiFont(.caption)
                         .foregroundStyle(.secondary)
-                }
-            }
-
-            settingsSection(icon: "folder", title: L("Themen"), tint: DS.Accent.amber) {
-                ForEach(Topic.similarPairs(viewModel.topics) { id in viewModel.sessions(inTopic: id).count }, id: \.from.id) { pair in
-                    SettingsRow(
-                        title: L("„\(pair.from.name)“ und „\(pair.into.name)“ heißen fast gleich"),
-                        subtitle: L("Chats, Karten und Glossar wandern nach „\(pair.into.name)“."),
-                        icon: "arrow.triangle.merge",
-                        tint: DS.Accent.amber
-                    ) {
-                        Button(L("Zusammenlegen")) { viewModel.mergeTopic(pair.from.id, into: pair.into.id) }
-                            .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.amber))
-                    }
-                }
-                SettingsRow(
-                    title: L("Chats automatisch zuordnen"),
-                    subtitle: L("Das Modell ordnet neue Chats einem passenden Thema zu oder schlägt ein neues vor."),
-                    icon: "folder.badge.gearshape",
-                    tint: DS.Accent.amber
-                ) {
-                    Toggle("", isOn: $viewModel.autoAssignTopics)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .settingHelp(L("Läuft zusammen mit der automatischen Beschriftung. Eine Wahl von Hand bleibt immer stehen."))
-                }
-                SettingsRow(
-                    title: L("Zuletzt genutzte Themen oben"),
-                    subtitle: L("So viele Themen zeigt die Seitenleiste automatisch oben. Angepinnte Themen kommen dazu."),
-                    icon: "clock.arrow.circlepath",
-                    tint: DS.Accent.amber
-                ) {
-                    stepperBadge("\(viewModel.recentTopicSlots)", value: $viewModel.recentTopicSlots, range: 0...10)
-                        .settingHelp(L("0 = nur angepinnte Themen. Anpinnen per Rechtsklick auf ein Thema."))
-                }
-                SettingsRow(
-                    title: L("Nach der Prüfung archivieren"),
-                    subtitle: L("Themen mit vergangenem Prüfungsdatum wandern ins Archiv, ihre Karten pausieren."),
-                    icon: "archivebox",
-                    tint: DS.Accent.amber
-                ) {
-                    Picker("", selection: $viewModel.topicArchiveAfterExamDays) {
-                        Text(L("aus")).tag(0)
-                        Text(L("nach 7 Tagen")).tag(7)
-                        Text(L("nach 30 Tagen")).tag(30)
-                    }
-                    .labelsHidden()
-                    .frame(width: 150)
-                    .settingHelp(L("Wird beim App-Start geprüft. Themen, die du in der letzten Woche benutzt hast, und angepinnte Themen bleiben."))
-                }
-                SettingsRow(
-                    title: L("Themen ohne Aktivität archivieren"),
-                    subtitle: L("Ohne Chat, Lernrunde oder Planschritt in dieser Zeit. Vor einer Prüfung nie."),
-                    icon: "clock.badge.xmark",
-                    tint: DS.Accent.amber
-                ) {
-                    Picker("", selection: $viewModel.topicArchiveInactiveDays) {
-                        Text(L("aus")).tag(0)
-                        Text(L("nach 30 Tagen")).tag(30)
-                        Text(L("nach 90 Tagen")).tag(90)
-                        Text(L("nach 180 Tagen")).tag(180)
-                    }
-                    .labelsHidden()
-                    .frame(width: 150)
-                    .settingHelp(L("Unabhängig vom Archivieren einzelner Chats. Angepinnte Themen bleiben immer."))
-                }
-                SettingsRow(
-                    title: L("Glossar im Hintergrund sammeln"),
-                    subtitle: L("Nach einigen Antworten sammelt Verso Fachbegriffe des Themas, wenn das Modell frei ist."),
-                    icon: "character.book.closed",
-                    tint: DS.Accent.amber
-                ) {
-                    Toggle("", isOn: $viewModel.autoGlossary)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .settingHelp(L("Aus: Das Glossar füllt sich nur über „Aktualisieren“ in der Glossar-Ansicht."))
                 }
             }
 
@@ -209,6 +122,75 @@ struct LearningModeTabView: View {
                     ) {
                         difficultyMenu(selection: $viewModel.flashcardDifficulty)
                     }
+                }
+            }
+
+            SettingsDisclosureSection(title: L("Erweitert (Themen)"), subtitle: L("Zuordnen, archivieren, zusammenlegen und Glossar")) {
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                ForEach(Topic.similarPairs(viewModel.topics) { id in viewModel.sessions(inTopic: id).count }, id: \.from.id) { pair in
+                    SettingsRow(
+                        title: L("„\(pair.from.name)“ und „\(pair.into.name)“ heißen fast gleich"),
+                        subtitle: L("Chats, Karten und Glossar wandern nach „\(pair.into.name)“."),
+                        icon: "arrow.triangle.merge",
+                        tint: DS.Accent.amber
+                    ) {
+                        Button(L("Zusammenlegen")) { viewModel.mergeTopic(pair.from.id, into: pair.into.id) }
+                            .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.amber))
+                    }
+                }
+                SettingsRow(
+                    title: L("Chats automatisch zuordnen"),
+                    subtitle: L("Das Modell ordnet neue Chats einem passenden Thema zu oder schlägt ein neues vor."),
+                    icon: "folder.badge.gearshape",
+                    tint: DS.Accent.amber
+                ) {
+                    Toggle("", isOn: $viewModel.autoAssignTopics)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .settingHelp(L("Läuft zusammen mit der automatischen Beschriftung. Eine Wahl von Hand bleibt immer stehen."))
+                }
+                SettingsHairline()
+                SettingsRow(
+                    title: L("Zuletzt genutzte Themen oben"),
+                    subtitle: L("So viele Themen zeigt die Seitenleiste automatisch oben. Angepinnte Themen kommen dazu."),
+                    icon: "clock.arrow.circlepath",
+                    tint: DS.Accent.amber
+                ) {
+                    stepperBadge("\(viewModel.recentTopicSlots)", value: $viewModel.recentTopicSlots, range: 0...10)
+                        .settingHelp(L("0 = nur angepinnte Themen. Anpinnen per Rechtsklick auf ein Thema."))
+                }
+                SettingsHairline()
+                SettingsRow(
+                    title: L("Nach der Prüfung archivieren"),
+                    subtitle: L("Themen mit vergangenem Prüfungsdatum wandern ins Archiv, ihre Karten pausieren."),
+                    icon: "archivebox",
+                    tint: DS.Accent.amber
+                ) {
+                    SettingsPicker(options: [0, 7, 30], selection: $viewModel.topicArchiveAfterExamDays, label: { $0 == 0 ? L("aus") : L("nach \($0) Tagen") }, width: 150)
+                    .settingHelp(L("Wird beim App-Start geprüft. Themen, die du in der letzten Woche benutzt hast, und angepinnte Themen bleiben."))
+                }
+                SettingsHairline()
+                SettingsRow(
+                    title: L("Themen ohne Aktivität archivieren"),
+                    subtitle: L("Ohne Chat, Lernrunde oder Planschritt in dieser Zeit. Vor einer Prüfung nie."),
+                    icon: "clock.badge.xmark",
+                    tint: DS.Accent.amber
+                ) {
+                    SettingsPicker(options: [0, 30, 90, 180], selection: $viewModel.topicArchiveInactiveDays, label: { $0 == 0 ? L("aus") : L("nach \($0) Tagen") }, width: 150)
+                    .settingHelp(L("Unabhängig vom Archivieren einzelner Chats. Angepinnte Themen bleiben immer."))
+                }
+                SettingsHairline()
+                SettingsRow(
+                    title: L("Glossar im Hintergrund sammeln"),
+                    subtitle: L("Nach einigen Antworten sammelt Verso Fachbegriffe des Themas, wenn das Modell frei ist."),
+                    icon: "character.book.closed",
+                    tint: DS.Accent.amber
+                ) {
+                    Toggle("", isOn: $viewModel.autoGlossary)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .settingHelp(L("Aus: Das Glossar füllt sich nur über „Aktualisieren“ in der Glossar-Ansicht."))
+                }
                 }
             }
 
@@ -259,7 +241,7 @@ struct LearningModeTabView: View {
                 }
             }
 
-            settingsSection(icon: "text.bubble.fill", title: L("System-Prompts anpassen"), tint: DS.Accent.indigo) {
+            SettingsDisclosureSection(title: L("System-Prompts anpassen"), subtitle: L("Eigene Anweisung je Lernmodus")) {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     SettingsRow(
                         title: L("Lernmodus-Prompt bearbeiten"),

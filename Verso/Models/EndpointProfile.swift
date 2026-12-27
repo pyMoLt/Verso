@@ -42,7 +42,7 @@ nonisolated enum EndpointProvider: String, Codable, CaseIterable, Sendable {
 
     var apiKeyLabel: String {
         switch self {
-        case .openAICompatible: return L("API Key (sk-... leer lassen für lokal)")
+        case .openAICompatible: return L("API-Key (sk-…, leer lassen für lokal)")
         case .lmStudioNative:   return L("API Key (optional)")
         case .ollama:           return L("API Key (optional, Standard: leer)")
         case .mlx:              return L("API Key (optional)")
@@ -213,7 +213,6 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
         return isRemote ? 300 : 180
     }
 
-
     init(
         id: UUID = UUID(),
         name: String,
@@ -313,8 +312,11 @@ nonisolated struct EndpointProfile: Identifiable, Codable, Equatable, Sendable {
 
     static func looksLikeLoopback(_ url: String) -> Bool {
         let host = URLComponents(string: EndpointManager.normalizedBase(url))?.host?.lowercased() ?? ""
-        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
     }
+
+    /// oMLX auf diesem Mac: Nur dort hat ein Leistungslimit der GPU einen Sinn.
+    var isLocalOMLX: Bool { provider == .omlx && !isRemote && Self.looksLikeLoopback(baseURL) }
 
     static func looksLikeOMLX(_ url: String) -> Bool {
         guard let components = URLComponents(string: EndpointManager.normalizedBase(url)) else { return false }

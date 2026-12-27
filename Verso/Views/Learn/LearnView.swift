@@ -21,6 +21,7 @@ struct LearnView: View {
                 case .mistakes:
                     MistakeLogView(viewModel: viewModel, scope: viewModel.learnScope) { viewModel.showChat() }
                         .frame(maxWidth: DS.Layout.contentMaxWidth)
+                        .padding(.horizontal, DS.Space.xl)
                         .frame(maxWidth: .infinity)
                 case .stats: LearnStatsView(viewModel: viewModel)
                 }
@@ -287,12 +288,17 @@ struct LearnStatsView: View {
         let forecast = LearnStats.forecast(viewModel.withoutPausedTopics(scopedCards), days: 7)
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.l) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: DS.Space.m)], spacing: DS.Space.m) {
-                    let streak = LearnStats.streak(log)
-                    metric(L("Serie"), streak == 1 ? L("1 Tag") : L("\(streak) Tage"))
-                    metric(L("Heute wiederholt"), "\(perDay.last ?? 0)")
-                    metric(L("Sicherheit (30 Tage)"), LearnStats.retention(log).map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
-                    metric(L("Karten"), L("\(scopedCards.count) · \(scopedCards.filter(\.isNew).count) neu"))
+                let streak = LearnStats.streak(log)
+                let metrics = [
+                    (L("Serie"), streak == 1 ? L("1 Tag") : L("\(streak) Tage")),
+                    (L("Heute wiederholt"), "\(perDay.last ?? 0)"),
+                    (L("Sicherheit (30 Tage)"), LearnStats.retention(log).map { Loc.percent(Int(($0 * 100).rounded())) } ?? "–"),
+                    (L("Karten"), L("\(scopedCards.count) · \(scopedCards.filter(\.isNew).count) neu")),
+                ]
+                // Vier in einer Zeile oder zwei mal zwei, nie drei und eine.
+                ViewThatFits(in: .horizontal) {
+                    metricGrid(metrics, columns: 4)
+                    metricGrid(metrics, columns: 2)
                 }
                 chart(L("Wiederholungen der letzten 14 Tage"), values: perDay, labels: dayLabels(past: 14))
                 chart(L("Fällig in den nächsten 7 Tagen"), values: forecast, labels: dayLabels(future: 7))
@@ -331,7 +337,7 @@ struct LearnStatsView: View {
                                 Spacer()
                                 Text(exam.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Loc.locale)))
                                     .uiFont(.caption).foregroundStyle(.secondary)
-                                Text(exam.hasFailedGrades ? L("vorläufig") : "\(exam.percent) %")
+                                Text(exam.hasFailedGrades ? L("vorläufig") : Loc.percent(exam.percent))
                                     .uiFont(size: 12.5, weight: .semibold, design: .rounded)
                                     .foregroundStyle(exam.hasFailedGrades ? Color.secondary : Color.primary)
                                     .monospacedDigit()
@@ -346,6 +352,16 @@ struct LearnStatsView: View {
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).fill(DS.Surface.chip))
+            }
+        }
+    }
+
+    private func metricGrid(_ metrics: [(String, String)], columns: Int) -> some View {
+        Grid(horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.m) {
+            ForEach(Array(stride(from: 0, to: metrics.count, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<min(start + columns, metrics.count), id: \.self) { metric(metrics[$0].0, metrics[$0].1).frame(minWidth: 140) }
+                }
             }
         }
     }

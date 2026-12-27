@@ -28,6 +28,7 @@ struct AppearanceTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
+            interfaceSection
             settingsSection(icon: "circle.lefthalf.filled", title: L("Anzeige")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     // Sprache bewusst zweisprachig beschriftet – so findet man sie in jeder Sprache.
@@ -84,9 +85,11 @@ struct AppearanceTabView: View {
                                    label: \.displayName)
                             .settingHelp(L("Farbflecken in der Akzentfarbe hinter dem Inhalt. Sie bewegen sich nicht und kosten im Leerlauf keine Leistung."))
                     }
+                }
+            }
 
-                    SettingsHairline()
-
+            SettingsDisclosureSection(title: L("Erweitert (Aussehen)"), subtitle: L("Themenfarbe im Hintergrund und Bewegung")) {
+                VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(title: L("Farbfeld folgt dem Thema"),
                                 subtitle: L("Im Chat und auf der Themenseite tönt sich der Hintergrund leicht in die Farbe des Themas.")) {
                         Toggle("", isOn: $viewModel.colorFieldFollowsTopic)
@@ -94,19 +97,17 @@ struct AppearanceTabView: View {
                             .labelsHidden()
                             .settingHelp(L("Farbe hat Bedeutung: Du siehst auf einen Blick, in welchem Thema du gerade bist."))
                     }
+                    SettingsHairline()
+                    SettingsRow(title: L("Übergänge"),
+                                subtitle: L("Farben und Auswahl gleiten ineinander. Ohne Bedienung bewegt sich nichts.")) {
+                        PillPicker(options: AppearanceMotion.allCases, selection: appearanceBinding(\.motion),
+                                   label: \.displayName)
+                            .settingHelp(L("„Reduziert“ schaltet Animationen beim Wechseln, Ein- und Ausklappen ab."))
+                    }
                 }
             }
 
-            settingsSection(icon: "wind", title: L("Bewegung")) {
-                SettingsRow(title: L("Übergänge"),
-                            subtitle: L("Farben und Auswahl gleiten ineinander. Ohne Bedienung bewegt sich nichts.")) {
-                    PillPicker(options: AppearanceMotion.allCases, selection: appearanceBinding(\.motion),
-                               label: \.displayName)
-                        .settingHelp(L("„Reduziert“ schaltet Animationen beim Wechseln, Ein- und Ausklappen ab."))
-                }
-            }
-
-            settingsSection(icon: "macwindow", title: L("Fenster & System")) {
+            SettingsDisclosureSection(title: L("Fenster & System"), subtitle: L("Im Vordergrund halten, Dock und Menüleiste")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(
                         title: L("Immer im Vordergrund"),
@@ -146,7 +147,7 @@ struct AppearanceTabView: View {
 
             menuBarSection
 
-            settingsSection(icon: "house", title: L("Startseite"), tint: DS.Accent.indigo) {
+            SettingsDisclosureSection(title: L("Startseite"), subtitle: L("Wie viele Chats und Themen dort stehen")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(title: L("Letzte Chats auf der Startseite"), subtitle: L("0 blendet die Liste aus.")) {
                         TuningStepper(viewModel, \.startPageChats, "startPageChats")
@@ -157,33 +158,38 @@ struct AppearanceTabView: View {
                     }
                 }
             }
-
-            settingsSection(icon: "wand.and.stars", title: L("Einrichtung")) {
-                SettingsRow(title: L("Einrichtung erneut starten"),
-                            subtitle: L("Aussehen, Modelle, Funktionen und Berechtigungen Schritt für Schritt. Deine Werte sind schon eingetragen.")) {
-                    Button(L("Starten")) { NotificationCenter.default.post(name: .showSetupAssistant, object: nil) }
-                        .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent))
-                        .settingHelp(L("Jeder Schritt lässt sich überspringen. Chats, Karten und Themen bleiben unberührt."))
-                }
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Vollständige oder schlichte Oberfläche; schlicht dazu, ob Chats gespeichert werden.
+    private var interfaceSection: some View {
+        settingsSection(icon: "macwindow.on.rectangle", title: L("Oberfläche")) {
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                FlowModeStrip(options: InterfaceMode.allCases, selection: $viewModel.interfaceMode, label: \.title, symbol: { $0.symbol }, explanation: \.explanation)
+                    .accessibilityLabel(L("Oberfläche"))
+                if viewModel.isSimplified {
+                    SettingsHairline()
+                    VStack(alignment: .leading, spacing: DS.Space.s) {
+                        SettingsHeading(text: L("Neue Chats"))
+                        FlowModeStrip(options: SimplifiedChatMode.allCases, selection: $viewModel.simplifiedChatMode, label: \.title, symbol: { $0.symbol }, explanation: \.explanation)
+                            .accessibilityLabel(L("Neue Chats"))
+                    }
+                }
+            }
+        }
+    }
+
     /// Alles rund um Symbol, Übersicht und Mini-Chat an einer Stelle.
     private var menuBarSection: some View {
-        settingsSection(icon: "menubar.rectangle", title: L("Übersicht und Mini-Chat")) {
+        SettingsDisclosureSection(title: L("Übersicht und Mini-Chat"), subtitle: L("Was die Menüleiste zeigt und wo ihre Fenster aufgehen")) {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 if viewModel.showMenuBarIcon {
                     SettingsRow(
                         title: L("Klick auf das Menüleisten-Symbol"),
-                        subtitle: L("Rechtsklick öffnet immer das Menü, ⌥-Klick das Mini-Fenster. Dateien und Bilder kannst du auf das Symbol ziehen.")
+                        subtitle: L("Rechtsklick öffnet immer das Menü, ⌥‑Klick das Mini-Fenster. Dateien und Bilder kannst du auf das Symbol ziehen.")
                     ) {
-                        Picker("", selection: $viewModel.menuBarClick) {
-                            ForEach(MenuBarClick.allCases) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden()
-                        .frame(width: 220)
+                        SettingsPicker(options: MenuBarClick.allCases, selection: $viewModel.menuBarClick, label: \.title, width: 220)
                     }
                     SettingsHairline()
                 }
@@ -191,11 +197,9 @@ struct AppearanceTabView: View {
                             subtitle: L("Die erste ist hervorgehoben. Was keine Kachel ist, steht als Zeile darunter. Geht auch per Rechtsklick auf eine Kachel.")) {
                     VStack(alignment: .trailing, spacing: 6) {
                         ForEach(0..<3, id: \.self) { index in
-                            Picker("", selection: Binding(get: { viewModel.tuning.overviewTiles[index] }, set: { viewModel.setOverviewTile($0, at: index) })) {
-                                ForEach(OverviewItem.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                            }
-                            .labelsHidden()
-                            .frame(width: 220)
+                            SettingsPicker(options: OverviewItem.allCases,
+                                           selection: Binding(get: { viewModel.tuning.overviewTiles[index] }, set: { viewModel.setOverviewTile($0, at: index) }),
+                                           label: \.title, symbol: \.symbol, width: 220)
                             .accessibilityLabel(L("Kachel \(index + 1)"))
                         }
                     }

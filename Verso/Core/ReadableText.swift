@@ -109,7 +109,8 @@ nonisolated enum ReadableText {
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                 guard let whole = Range(match.range, in: text), let inner = Range(match.range(at: 1), in: text) ?? Range(match.range(at: 2), in: text) else { continue }
                 let value = String(text[inner])
-                let mapped = value.compactMap { character in plain.firstIndex(of: character).map { glyphs[$0] } }
+                // Komma und Punkt gibt es nicht tiefgestellt, sie bleiben stehen: „K_{0,5}“ wird „K₀,₅“.
+                let mapped = value.compactMap { character in plain.firstIndex(of: character).map { glyphs[$0] } ?? (value.count > 1 && ",.".contains(character) ? character : nil) }
                 // Nicht alles hat ein tiefgestelltes Zeichen („K_cat“): dann bleibt der Unterstrich.
                 text.replaceSubrange(whole, with: rich ? marks.0 + value + marks.1
                                      : mapped.count == value.count ? String(mapped) : String(mark.last ?? "_") + value)

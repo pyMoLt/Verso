@@ -35,7 +35,7 @@ struct SettingsView: View {
         self.onClose = onClose
         self.viewModel = viewModel
         self.requestedTab = initialTab
-        self._selectedTab = State(initialValue: SettingsTab(rawValue: initialTab ?? "") ?? .endpoints)
+        self._selectedTab = State(initialValue: initialTab.flatMap(SettingsTab.resolve) ?? .serverAndAI)
     }
 
     var body: some View {
@@ -59,11 +59,11 @@ struct SettingsView: View {
             viewModel.openSettings(tab: tab.rawValue)
         }
         .onChange(of: requestedTab) { _, tab in
-            if let tab, let target = SettingsTab(rawValue: tab) { selectedTab = target }
+            if let tab, let target = SettingsTab.resolve(tab) { selectedTab = target }
         }
         .onReceive(NotificationCenter.default.publisher(for: .debugSwitchSettingsTab)) { note in
             if let rawTab = note.userInfo?["tab"] as? String,
-               let tab = SettingsTab(rawValue: rawTab) {
+               let tab = SettingsTab.resolve(rawTab) {
                 selectedTab = tab
             }
         }
@@ -147,7 +147,7 @@ struct SettingsView: View {
                                 .uiFont(size: 13, weight: .medium, design: .rounded)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(SettingsTab.from(index: entry.tab).map { tab in
+                            Text(SettingsTab.resolve(entry.tab).map { tab in
                                 tab.group.title + (tab.group.allSections.count > 1 ? " › " + tab.title : "")
                             } ?? "")
                                 .uiFont(.caption2)
@@ -165,7 +165,7 @@ struct SettingsView: View {
     }
 
     private func jump(to entry: SettingsSearchIndex.Entry) {
-        guard let tab = SettingsTab.from(index: entry.tab) else { return }
+        guard let tab = SettingsTab.resolve(entry.tab) else { return }
         withAnimation(.snappy(duration: 0.2)) { selectedTab = tab }
         highlightSection = entry.section.map { L(dynamic: $0) }
         highlight = L(dynamic: entry.title)
@@ -354,25 +354,18 @@ struct SettingsView: View {
     @ViewBuilder
     private var selectedTabContent: some View {
         switch selectedTab {
-        case .endpoints: EndpointsTabView(viewModel: viewModel)
-        case .model: ModelTabView(viewModel: viewModel)
-        case .models: ModelsTabView(viewModel: viewModel)
-        case .learning: LearningModeTabView(viewModel: viewModel)
-        case .search: SearchTabView(viewModel: viewModel)
-        case .hotkeys: HotkeysTabView(viewModel: viewModel)
-        case .tools: ToolsTabView(viewModel: viewModel)
-        case .advanced: AdvancedTabView(viewModel: viewModel) { tab in
-            withAnimation(.snappy(duration: 0.2)) { selectedTab = tab }
-        }
-        case .data: DataSettingsView(viewModel: viewModel)
         case .appearance: AppearanceTabView(viewModel: viewModel)
-        case .features: FeaturesTabView(viewModel: viewModel) { tab in
-            withAnimation(.snappy(duration: 0.2)) { selectedTab = tab }
-        }
-        case .mcp: MCPServersView(viewModel: viewModel)
+        case .hotkeys: HotkeysTabView(viewModel: viewModel)
+        case .serverAndAI: ServerAndAITabView(viewModel: viewModel)
+        case .models: ModelsTabView(viewModel: viewModel)
         case .readAloud: ReadAloudSettingsView(viewModel: viewModel)
         case .transcription: TranscriptionSettingsView(viewModel: viewModel)
+        case .learning: LearningModeTabView(viewModel: viewModel)
+        case .search: SearchTabView(viewModel: viewModel)
+        case .toolsAndMCP: ToolsAndMCPTabView(viewModel: viewModel)
         case .overlay: OverlaySettingsView(viewModel: viewModel)
+        case .energy: EnergyTabView(viewModel: viewModel)
+        case .advancedAndData: AdvancedAndDataTabView(viewModel: viewModel)
         }
     }
 
@@ -415,7 +408,7 @@ struct SettingsView: View {
 
 /// Gruppen der Einstellungen: Überschriften in der Seitenleiste.
 enum SettingsGroup: String, CaseIterable, Identifiable {
-    case general, models, speech, learning, features, advanced
+    case general, models, speech, learning, system
 
     var id: String { rawValue }
 
@@ -424,46 +417,53 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
         case .general: L("Allgemein")
         case .models: L("Modelle")
         case .speech: L("Sprache & Audio")
-        case .learning: L("Lernen")
-        case .features: L("Funktionen & Werkzeuge")
-        case .advanced: L("System")
+        case .learning: L("Lernen & Werkzeuge")
+        case .system: L("System")
         }
     }
 
     var allSections: [SettingsTab] {
         switch self {
         case .general: [.appearance, .hotkeys]
-        case .models: [.endpoints, .model, .models]
+        case .models: [.serverAndAI, .models]
         case .speech: [.readAloud, .transcription]
-        case .learning: [.learning]
-        case .features: [.features, .overlay, .search, .tools, .mcp]
-        case .advanced: [.advanced, .data]
+        case .learning: [.learning, .search, .toolsAndMCP, .overlay]
+        case .system: [.energy, .advancedAndData]
         }
     }
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case endpoints = "Endpoints"
-    case model = "Model"
-    case models = "Models"
-    case learning = "Learning"
-    case search = "Search"
-    case hotkeys = "Hotkeys"
-    case tools = "Tools"
-    case advanced = "Advanced"
     case appearance = "Appearance"
-    case features = "Features"
-    case mcp = "MCP"
+    case hotkeys = "Hotkeys"
+    case serverAndAI = "ServerAndAI"
+    case models = "Models"
     case readAloud = "ReadAloud"
     case transcription = "Transcription"
-    case data = "Data"
+    case learning = "Learning"
+    case search = "Search"
+    case toolsAndMCP = "ToolsAndMCP"
     case overlay = "Overlay"
+    case energy = "Energy"
+    case advancedAndData = "AdvancedAndData"
+
+    /// Bereich zu einem Namen aus Suchindex, Befehlen und Startoptionen. Kennt auch die Namen von Seiten, die in
+    /// anderen aufgegangen sind, damit alte Verweise weiter ans Ziel führen.
+    nonisolated static func resolve(_ name: String) -> SettingsTab? {
+        let key = name.lowercased()
+        if let tab = allCases.first(where: { $0.rawValue.lowercased() == key }) { return tab }
+        return switch key {
+        case "endpoints", "model": .serverAndAI
+        case "tools", "mcp", "features": .toolsAndMCP
+        case "advanced", "data": .advancedAndData
+        default: nil
+        }
+    }
 
     /// Funktion mit Haupt-Schalter oben auf der Seite.
     var feature: Feature? {
         switch self {
         case .search: .research
-        case .mcp: .mcp
         case .readAloud: .readAloud
         case .transcription: .transcription
         case .overlay: .overlay
@@ -477,92 +477,57 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         SettingsGroup.allCases.first { $0.allSections.contains(self) } ?? .general
     }
 
-    /// Reiter aus dem Suchindex („endpoints“, „model“ …).
-    static func from(index name: String) -> SettingsTab? {
-        allCases.first { $0.rawValue.lowercased() == name.lowercased() }
-    }
-
     var title: String {
         switch self {
-        case .endpoints: L("Endpunkte")
-        case .model: L("Modell & KI")
-        case .models: L("Pro Modell")
-        case .learning: L("Lernmodus")
-        case .search: L("Recherche")
-        case .hotkeys: L("Kurzbefehle")
-        case .tools: L("Werkzeuge & Python")
-        case .advanced: L("Erweitert")
         case .appearance: L("Darstellung")
-        case .features: L("Ein- und ausschalten")
-        case .mcp: L("MCP-Server")
+        case .hotkeys: L("Kurzbefehle")
+        case .serverAndAI: L("Server & KI")
+        case .models: L("Pro Modell")
         case .readAloud: L("Vorlesen")
         case .transcription: L("Transkription")
+        case .learning: L("Lernen")
+        case .search: L("Recherche")
+        case .toolsAndMCP: L("Werkzeuge & MCP")
         case .overlay: L("Overlay")
-        case .data: L("Daten & Speicher")
+        case .energy: L("Leistung & Energie")
+        case .advancedAndData: L("Erweitert & Daten")
         }
     }
 
     var icon: String {
         switch self {
-        case .endpoints: "network"
-        case .model: "cpu"
-        case .models: "cube"
-        case .learning: "brain"
-        case .search: "magnifyingglass"
-        case .hotkeys: "keyboard"
-        case .tools: "wrench.and.screwdriver"
-        case .advanced: "gearshape.2"
         case .appearance: "paintpalette"
-        case .features: "square.grid.2x2"
-        case .mcp: "point.3.connected.trianglepath.dotted"
+        case .hotkeys: "keyboard"
+        case .serverAndAI: "server.rack"
+        case .models: "cube"
         case .readAloud: "speaker.wave.2"
         case .transcription: "waveform"
+        case .learning: "brain"
+        case .search: "magnifyingglass"
+        case .toolsAndMCP: "wrench.and.screwdriver"
         case .overlay: "viewfinder"
-        case .data: "internaldrive"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .endpoints: DS.Accent.blue
-        case .model: DS.Accent.indigo
-        case .models: DS.Accent.indigo
-        case .learning: DS.Accent.amber
-        case .search: DS.Accent.cyan
-        case .hotkeys: DS.Accent.rose
-        case .tools: DS.Accent.emerald
-        case .advanced: DS.Accent.indigo
-        case .appearance: DS.Accent.cyan
-        case .features: DS.Accent.emerald
-        case .mcp: DS.Accent.indigo
-        case .readAloud: DS.Accent.indigo
-        case .transcription: DS.Accent.cyan
-        case .overlay: DS.Accent.brand
-        case .data: DS.Accent.blue
+        case .energy: "bolt.batteryblock"
+        case .advancedAndData: "gearshape.2"
         }
     }
 
     var navigationSubtitle: String {
         switch self {
-        case .endpoints: L("Server-Verbindungen, Profile und direkte Modellwahl")
-        case .model: L("Modell-Parameter, Kontextfenster und Hintergrund-Jobs")
-        case .models: L("Einstellungen pro Modell: Denken, Denkstärke, Sampling und Sonderschalter")
-        case .learning: L("Didaktik, Lernstil und Antwortverhalten")
-        case .search: L("Alles, was ins Netz geht: Suche, Webseiten und Fachquellen")
+        case .appearance: L("Oberfläche, Sprache, Hell oder dunkel, Farben und Schrift")
         case .hotkeys: L("Globale Tastenkürzel für schnellen Zugriff")
-        case .tools: L("Alles, was auf dem Mac läuft: Rechner, Quiz, Dateien und Python")
-        case .advanced: L("Berechtigungen, Hintergrundaufgaben, Kontext und alle Feinregler")
-        case .appearance: L("Hell oder dunkel, Akzentfarbe, Glas, Farbfeld und Bewegung")
-        case .features: L("Was Verso kann – ein- und ausschalten")
-        case .mcp: L("Eigene Werkzeuge über MCP anschließen")
+        case .serverAndAI: L("Server, Arbeitsweise und Hilfsmodelle")
+        case .models: L("Einstellungen pro Modell: Denken, Denkstärke, Sampling und Sonderschalter")
         case .readAloud: L("Antworten auf dem Gerät vorlesen")
         case .transcription: L("Diktat und Audiodateien auf dem Gerät")
+        case .learning: L("Lernmodus, Karteikarten, Themen und Schwierigkeit")
+        case .search: L("Alles, was ins Netz geht: Suche, Webseiten und Fachquellen")
+        case .toolsAndMCP: L("Was das Modell benutzen darf: Dateien, Python und eigene Server")
         case .overlay: L("Vorlesen, markieren und fragen über jedem Dokument")
-        case .data: L("Speicherorte, Arbeitsordner und Zurücksetzen")
+        case .energy: L("Wie viel die Hilfsmodelle auf diesem Mac leisten dürfen")
+        case .advancedAndData: L("Berechtigungen, Speicherorte, Hintergrundaufgaben und Feinregler")
         }
     }
 }
-
 
 /// Versionsanzeige aus dem App-Bundle (MARKETING_VERSION + Build).
 enum AppVersion {

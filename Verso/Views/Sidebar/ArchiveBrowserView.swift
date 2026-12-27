@@ -141,10 +141,12 @@ struct ArchiveBrowserView: View {
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: DS.Radius.medium, style: .continuous).fill(DS.Surface.chip))
             .padding([.horizontal, .top], DS.Space.m)
-            PillPicker(options: mode == .trash ? ArchiveSection.allCases : [.chats, .topics], selection: $section, label: \.title, compact: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, DS.Space.m)
-                .padding(.top, DS.Space.s)
+            if !viewModel.isSimplified {
+                PillPicker(options: mode == .trash ? ArchiveSection.allCases : [.chats, .topics], selection: $section, label: \.title, compact: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Space.m)
+                    .padding(.top, DS.Space.s)
+            }
 
             if section == .cards {
                 TrashedCardList(viewModel: viewModel, search: search, selection: $cardSelection,

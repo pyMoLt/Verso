@@ -190,7 +190,7 @@ final class FeatureTests: XCTestCase {
     }
 
     func testSizesAreNotEnglish() {
-        XCTAssertEqual(FileSize.text(0), "0 KB")
+        XCTAssertEqual(FileSize.text(0), "0 kB")
         XCTAssertEqual(FileSize.text(21), "21 B")
         XCTAssertTrue(FileSize.text(4_300_000).hasSuffix("MB"))
     }

@@ -42,7 +42,7 @@ struct ModelsTabView: View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             modelPicker
             if let profile = viewModel.activeProfile, profile.serverDefaultsOnly {
-                Label(L("„\(profile.name)“ nutzt nur den Server-Standard. Denken, Sampling und eigene Parameter von hier gelten dort nicht (Modell & KI → Generierungs-Parameter)."),
+                Label(L("„\(profile.name)“ nutzt nur den Server-Standard. Denken, Sampling und eigene Parameter von hier gelten dort nicht (Server & KI → Generierungs-Parameter)."),
                       systemImage: "info.circle")
                     .uiFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, DS.Space.m)
@@ -67,7 +67,7 @@ struct ModelsTabView: View {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 SettingsRow(title: L("Modell"),
                             subtitle: L("Einstellungen gelten für dieses Modell – über alle Profile und Anbieter hinweg.")) {
-                    SoftDropdownMenu(label: selectedModel.isEmpty ? L("Modell wählen") : selectedModel, width: 280) {
+                    SoftDropdownMenu(label: selectedModel.isEmpty ? L("Modell wählen") : selectedModel) {
                         ForEach(knownModels, id: \.self) { model in
                             Button {
                                 selectedModel = model
@@ -83,6 +83,7 @@ struct ModelsTabView: View {
                             }
                         }
                     }
+                    .frame(minWidth: 160, idealWidth: 280, maxWidth: 280)
                 }
 
                 if let preset {
@@ -204,14 +205,6 @@ struct ModelsTabView: View {
                                label: { $0?.title ?? L("Wie allgemein") }, compact: true)
                 }
                 SettingsHairline()
-                SettingsRow(title: L("Antworten streamen"),
-                            subtitle: L("Text erscheint, während das Modell schreibt. Aus: Die Antwort kommt am Stück – nur nötig, wenn ein Server beim Streamen Probleme macht.")) {
-                    Toggle("", isOn: Binding(get: { current.streaming ?? true },
-                                             set: { on in update { $0.streaming = on ? nil : false } }))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                }
-                SettingsHairline()
                 SettingsRow(title: L("Bilder an das Modell senden (Vision)"),
                             subtitle: L("Aus für Modelle ohne Bildeingabe: Screenshots gehen dann als Textbeschreibung mit, sobald eine vorliegt.")) {
                     Toggle("", isOn: Binding(get: { current.vision ?? true },
@@ -226,28 +219,38 @@ struct ModelsTabView: View {
     // MARK: Sampling
 
     private var samplingSection: some View {
-        settingsSection(icon: "dial.medium", title: L("Sampling & Kontext")) {
+        SettingsDisclosureSection(title: L("Sampling & Kontext"), subtitle: L("Streamen, Temperatur, Auswahl der Wörter und Kontextfenster")) {
             VStack(alignment: .leading, spacing: DS.Space.s) {
+                SettingsRow(title: L("Antworten streamen"),
+                            subtitle: L("Text erscheint, während das Modell schreibt. Aus: Die Antwort kommt am Stück – nur nötig, wenn ein Server beim Streamen Probleme macht.")) {
+                    Toggle("", isOn: Binding(get: { current.streaming ?? true },
+                                             set: { on in update { $0.streaming = on ? nil : false } }))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                SettingsHairline()
                 Text(L("Leere Felder: Es gilt der Wert des Profils bzw. der Standard des Servers."))
                     .uiFont(.caption)
                     .foregroundStyle(.secondary)
-                Grid(alignment: .leading, horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.s) {
-                    GridRow {
-                        numberCell("temperature", binding(\.temperature))
-                        numberCell("top_p", binding(\.topP))
-                        numberCell("top_k", binding(\.topK))
-                    }
-                    GridRow {
-                        numberCell("min_p", binding(\.minP))
-                        numberCell("presence_penalty", binding(\.presencePenalty))
-                        numberCell("repetition_penalty", binding(\.repetitionPenalty))
-                    }
-                    GridRow {
-                        numberCell("max_tokens", binding(\.maxTokens))
-                        numberCell(L("Kontextfenster (Tokens)"), binding(\.contextWindow))
-                        Color.clear.frame(height: 1)
-                    }
+                // Schmal zwei Spalten statt drei.
+                ViewThatFits(in: .horizontal) {
+                    samplingGrid(columns: 3).frame(minWidth: 480)
+                    samplingGrid(columns: 2).frame(minWidth: 280)
+                    samplingGrid(columns: 1)
                 }
+            }
+        }
+    }
+
+    private func samplingGrid(columns: Int) -> some View {
+        let cells: [AnyView] = [
+            AnyView(numberCell("temperature", binding(\.temperature))), AnyView(numberCell("top_p", binding(\.topP))), AnyView(numberCell("top_k", binding(\.topK))),
+            AnyView(numberCell("min_p", binding(\.minP))), AnyView(numberCell("presence_penalty", binding(\.presencePenalty))), AnyView(numberCell("repetition_penalty", binding(\.repetitionPenalty))),
+            AnyView(numberCell("max_tokens", binding(\.maxTokens))), AnyView(numberCell(L("Kontextfenster (Tokens)"), binding(\.contextWindow))),
+        ]
+        return Grid(alignment: .leading, horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.s) {
+            ForEach(Array(stride(from: 0, to: cells.count, by: columns)), id: \.self) { start in
+                GridRow { ForEach(start..<min(cells.count, start + columns), id: \.self) { cells[$0] } }
             }
         }
     }
@@ -308,12 +311,11 @@ private struct ParameterEditor: View {
                     .accessibilityLabel(L("Schalter \(name) entfernen"))
                 }
             }
-            HStack(spacing: DS.Space.s) {
+            AdaptiveColumns(breakpoint: 420, trailingWidth: 104, alignment: .center) {
                 TextField(example, text: $newName)
                     .modifier(SettingsFieldStyle(monospaced: true))
                 TextField(L("Wert, z. B. true"), text: $newValue)
                     .modifier(SettingsFieldStyle(monospaced: true))
-                    .frame(width: 140)
                 Button(L("Hinzufügen")) {
                     let name = newName.trimmingCharacters(in: .whitespaces)
                     guard !name.isEmpty else { return }

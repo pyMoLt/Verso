@@ -119,7 +119,7 @@ struct PermissionOnboardingView: View {
                     .shadow(color: DS.Accent.indigo.opacity(0.24), radius: 12, y: 4)
                 Text(L("Berechtigungen einrichten"))
                     .uiFont(.title2, weight: .semibold, design: .rounded)
-                Text(L("Beide sind freiwillig und jederzeit unter Einstellungen → Erweitert → Berechtigungen zu finden."))
+                Text(L("Beide sind freiwillig und jederzeit unter Einstellungen → Erweitert & Daten → Berechtigungen zu finden."))
                     .uiFont(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -179,9 +179,10 @@ struct PermissionRow: View {
                 .frame(width: 24)
 
             VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                HStack(spacing: DS.Space.s) {
+                FlowRow(spacing: DS.Space.s) {
                     Text(permission.title)
                         .uiFont(.headline, design: .rounded)
+                        .fixedSize()
                     statusBadge
                 }
                 Text(permission.featureDescription)

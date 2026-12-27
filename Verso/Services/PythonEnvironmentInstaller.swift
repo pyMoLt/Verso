@@ -20,7 +20,7 @@ enum PythonEnvironmentStatus: Equatable {
 }
 
 /// Richtet eine eigene, aktuelle Python-Umgebung ein – unabhängig vom System-Python (macOS liefert
-/// nur 3.9, und das nur mit den Xcode Command Line Tools). Muster aus PdfAndDocs (EngineInstaller):
+/// nur 3.9, und das nur mit den Xcode Command Line Tools). Ablauf:
 ///
 /// 1. `uv` finden (lokal installiert) oder einmalig von den offiziellen GitHub-Releases laden
 ///    (Version fest, SHA-256 geprüft)
@@ -210,7 +210,7 @@ actor PythonEnvironmentInstaller {
         return Self.bundledUV
     }
 
-    // MARK: Hilfen (Port aus PdfAndDocs EngineInstaller)
+    // MARK: Hilfen
 
     static func interpreter(in directory: URL) -> URL? {
         let entries = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []

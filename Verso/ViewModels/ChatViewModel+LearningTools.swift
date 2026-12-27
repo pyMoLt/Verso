@@ -309,7 +309,7 @@ extension ChatViewModel {
     /// Begriffe sammeln, wenn das Modell frei ist.
     func noteAnswerForGlossary(sessionId: UUID) {
         guard autoGlossary,
-              let session = sessions.first(where: { $0.id == sessionId }), session.kind != .explainBack,
+              let session = sessions.first(where: { $0.id == sessionId }), session.kind != .explainBack, !session.isTemporary,
               let topicId = topic(for: session)?.id,
               session.messages.last?.role == "assistant" else { return }
         glossaryPendingAnswers[topicId, default: 0] += 1
@@ -410,7 +410,7 @@ extension ChatViewModel {
 extension ChatViewModel {
     /// Plant die Erinnerungen der nächsten Woche neu (nur Tage mit fälligen Karten).
     func rescheduleLearningReminder() {
-        guard reminderEnabled else {
+        guard reminderEnabled, !isSimplified else {
             if reminderScheduled {
                 LearningReminder.cancelAll()
                 reminderScheduled = false
@@ -441,18 +441,10 @@ extension ChatViewModel {
         Task { await TranscriptionService.shared.configure(model: model, language: language, appLanguage: app) }
     }
 
-    /// Sprachmodelle anderer Apps auf diesem Mac einmal übernehmen.
-    func adoptSpeechModels() {
-        guard !AppStorageLocation.isRunningUnitTests else { return }   // sonst landen echte Modelle in den Testdaten
-        SpeechModelStore.shared.adoptLocalModels(speaking: readAloudEnabled, transcription: transcriptionEnabled,
-                                                 language: appLanguage == .german ? .de : .en)
-    }
-
     /// Stimme aus der Vorlese-Leiste wechseln: ab dem laufenden Satz mit der neuen weiter.
     func changeReadAloudVoice(_ voice: SpeechVoice) {
         readAloudSettings.voices[voice.language.rawValue] = voice.id
         applyReadAloudSettings()
-        ReadAloudController.shared.voiceChanged()
     }
 
     /// Lässt das KI-Modell die Formeln einer Antwort in Worte fassen (ein Durchgang, gemerkt).

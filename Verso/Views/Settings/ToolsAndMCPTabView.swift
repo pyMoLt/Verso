@@ -1,8 +1,8 @@
 import SwiftUI
 
-// MARK: - ToolsTabView
+// MARK: - Werkzeuge & MCP
 
-struct ToolsTabView: View {
+struct ToolsAndMCPTabView: View {
     @ObservedObject var viewModel: ChatViewModel
     // Wir nutzen @State für lokale UI-Zustände; Änderungen werden über viewModel.syncToolRegistry() gepusht
     @State private var toolStates: [String: Bool] = [:]
@@ -25,7 +25,45 @@ struct ToolsTabView: View {
                 }
             }
 
-            settingsSection(icon: "arrow.2.squarepath", title: L("Einsatz je Antwort"), tint: DS.Accent.emerald) {
+            Group {
+                settingsSection(icon: "terminal.fill", title: L("Python-Umgebung"), tint: DS.Accent.indigo) {
+                    VStack(alignment: .leading, spacing: DS.Space.m) {
+                        AdaptiveColumns(trailingWidth: 122, alignment: .center) {
+                            HStack(spacing: DS.Space.s) {
+                                Image(systemName: pythonStatusSymbol)
+                                    .foregroundStyle(pythonStatusColor)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(viewModel.pythonEnvironmentStatus.label)
+                                        .uiFont(.subheadline, weight: .medium, design: .rounded)
+                                    Text(L("Eigenes Python \(PythonEnvironmentInstaller.pythonVersion) (über uv). Vorinstalliert: \(PythonEnvironmentInstaller.basePackages.joined(separator: ", "))."))
+                                        .uiFont(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Button(L("Neu einrichten")) { viewModel.setupPythonEnvironment(force: true) }
+                                .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.indigo))
+                                .disabled({ if case .installing = viewModel.pythonEnvironmentStatus { return true }; return false }())
+                        }
+
+                        SettingsHairline()
+
+                        SettingsRow(
+                            title: L("Fehlende PyPI-Pakete automatisch installieren"),
+                            subtitle: L("Erlaubt der Sandbox, benötigte Standard-Bibliotheken ohne Rückfrage nachzuladen.")
+                        ) {
+                            Toggle("", isOn: $viewModel.autoInstallPythonPackages)
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .settingHelp(L("Das Modell kann fehlende Pakete selbst nachinstallieren (nur fertige Pakete von PyPI, kein Setup-Code). Aus = jedes Mal nachfragen."))
+                        }
+                    }
+                }
+            }
+
+            MCPServersView(viewModel: viewModel)
+
+            SettingsDisclosureSection(title: L("Einsatz je Antwort"), subtitle: L("Wie oft und wie viele Werkzeuge nacheinander und zugleich")) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(
                         title: L("Werkzeug-Runden je Antwort"),
@@ -48,47 +86,6 @@ struct ToolsTabView: View {
                 }
             }
 
-            Group {
-                settingsSection(icon: "terminal.fill", title: L("Python-Umgebung"), tint: DS.Accent.indigo) {
-                    VStack(alignment: .leading, spacing: DS.Space.m) {
-                        HStack(spacing: DS.Space.s) {
-                            Image(systemName: pythonStatusSymbol)
-                                .foregroundStyle(pythonStatusColor)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(viewModel.pythonEnvironmentStatus.label)
-                                    .uiFont(.subheadline, weight: .medium, design: .rounded)
-                                Text(L("Eigenes Python \(PythonEnvironmentInstaller.pythonVersion) (über uv). Vorinstalliert: \(PythonEnvironmentInstaller.basePackages.joined(separator: ", "))."))
-                                    .uiFont(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer()
-                            Button(L("Neu einrichten")) { viewModel.setupPythonEnvironment(force: true) }
-                                .buttonStyle(SoftActionButtonStyle(tint: DS.Accent.indigo))
-                                .disabled({ if case .installing = viewModel.pythonEnvironmentStatus { return true }; return false }())
-                        }
-
-                        SettingsHairline()
-
-                        SettingsRow(
-                            title: L("Fehlende PyPI-Pakete automatisch installieren"),
-                            subtitle: L("Erlaubt der Sandbox, benötigte Standard-Bibliotheken ohne Rückfrage nachzuladen.")
-                        ) {
-                            Toggle("", isOn: $viewModel.autoInstallPythonPackages)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-                                .settingHelp(L("Das Modell kann fehlende Pakete selbst nachinstallieren (nur fertige Pakete von PyPI, kein Setup-Code). Aus = jedes Mal nachfragen."))
-                        }
-
-                    }
-                }
-            }
-
-            Group {
-                PythonInternetSection(viewModel: viewModel)
-                HTMLLibrariesSection(viewModel: viewModel)
-            }
-
             SettingsDisclosureSection(
                 title: L("Erweitert (Python und Dateien)"),
                 subtitle: L("Laufzeit, Ausgabelänge, Lesemenge und Diagramm-Auflösung"),
@@ -97,7 +94,7 @@ struct ToolsTabView: View {
             ) {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     SettingsRow(
-                        title: L("Python-Sandbox Timeout"),
+                        title: L("Python-Sandbox-Timeout"),
                         subtitle: L("Maximale Laufzeit für ein Python-Skript, bevor es abgebrochen wird."),
                         icon: "timer",
                         tint: DS.Accent.indigo,
@@ -118,7 +115,7 @@ struct ToolsTabView: View {
                         tint: DS.Accent.indigo,
                         help: L("Schützt den Kontext vor riesigen Terminal-Ausgaben. Tracebacks und Fehlermeldungen am Ende bleiben erhalten.")
                     ) {
-                        stepperBadge("\(viewModel.pythonMaxOutputCharacters)", value: $viewModel.pythonMaxOutputCharacters, range: 1_000...50_000, step: 1_000)
+                        stepperBadge(Loc.number(viewModel.pythonMaxOutputCharacters), value: $viewModel.pythonMaxOutputCharacters, range: 1_000...50_000, step: 1_000)
                     }
 
                     SettingsHairline()
@@ -143,9 +140,11 @@ struct ToolsTabView: View {
                     ) {
                         stepperBadge(L("\(viewModel.pythonPlotDpi) dpi"), value: $viewModel.pythonPlotDpi, range: 100...300, step: 25)
                     }
-
                 }
             }
+            PythonInternetSection(viewModel: viewModel)
+            HTMLLibrariesSection(viewModel: viewModel)
+            MCPGuide()
         }
         .onAppear { loadStates() }
         .onChange(of: toolStates) { _, _ in applyStates() }
@@ -231,6 +230,7 @@ private struct ToolToggleRow: View {
         ) {
             HStack(spacing: DS.Space.s) {
                 UsageBadge(counts: counts)
+                Spacer(minLength: 0)
                 Toggle("", isOn: $isEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
@@ -364,7 +364,6 @@ private struct PythonInternetSection: View {
         return text.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)+$"#, options: .regularExpression) != nil ? text : nil
     }
 }
-
 
 /// Bibliotheken für interaktive Ausgaben: was lokal in der App liegt, und die eigene Liste immer
 /// erlaubter Domains für alles andere (getrennt von den Python-Domains).

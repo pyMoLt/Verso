@@ -74,7 +74,7 @@ struct InputArea: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     if docProcessor.currentStatus.estimatedTokens > 0 {
-                        Text(L("~ \(docProcessor.currentStatus.estimatedTokens) Tokens"))
+                        Text(L("~ \(Loc.number(docProcessor.currentStatus.estimatedTokens)) Tokens"))
                             .uiFont(size: 11, design: .monospaced)
                             .foregroundStyle(.secondary)
                     }
@@ -187,7 +187,8 @@ struct InputArea: View {
                         )
                         .background(
                             AttachmentMenuAnchor(request: attachmentMenuRequest,
-                                                 documents: { viewModel.topicDocuments(excluding: viewModel.activeSessionId) },
+                                                 documents: { viewModel.isSimplified ? [] : viewModel.topicDocuments(excluding: viewModel.activeSessionId) },
+                                                 templates: ChatTemplate.available(isSimplified: viewModel.isSimplified),
                                                  onReuse: { viewModel.reuseDocument($0) },
                                                  onChooseFile: { showFilePicker = true },
                                                  onTemplate: { template in
@@ -233,13 +234,17 @@ struct InputArea: View {
                                 .accessibilityHidden(true)
                         }
                         if inputText.isEmpty {
-                            Text(L("Frage stellen oder Screenshot senden…"))
-                                .uiFont(size: 13.5, design: .rounded)
-                                .foregroundStyle(.secondary)
-                                // Knapp hinter der Einfügemarke, damit der Cursor links vom Text steht.
-                                .padding(.leading, GrowingTextEditor.textInset.width + GrowingTextEditor.linePadding + 3)
-                                .padding(.top, 3)
-                                .allowsHitTesting(false)
+                            // Im schmalen Mini-Fenster die kurze Fassung statt eines abgeschnittenen Satzes.
+                            ViewThatFits(in: .horizontal) {
+                                Text(L("Frage stellen oder Screenshot senden …")).fixedSize()
+                                Text(L("Frage stellen …"))
+                            }
+                            .uiFont(size: 13.5, design: .rounded)
+                            .foregroundStyle(.secondary)
+                            // Knapp hinter der Einfügemarke, damit der Cursor links vom Text steht.
+                            .padding(.leading, GrowingTextEditor.textInset.width + GrowingTextEditor.linePadding + 3)
+                            .padding(.top, 3)
+                            .allowsHitTesting(false)
                         }
                     }
                     .frame(height: min(max(inputFieldHeight, minInputHeight), maxInputHeight))
@@ -248,7 +253,7 @@ struct InputArea: View {
                     .onChange(of: inputText) { _, newValue in
                         // Vorschläge nur, solange der Befehlsname getippt wird (bis zum ersten Leerzeichen).
                         if newValue.hasPrefix("/"), !newValue.contains(" ") {
-                            let matches = viewModel.slashCommandRegistry.matching(prefix: newValue)
+                            let matches = viewModel.slashCommandRegistry.matching(prefix: newValue).filter { !viewModel.isSimplified || !SlashCommandRegistry.learning.contains($0.id) }
                             withAnimation(.snappy(duration: 0.18)) {
                                 matchedCommands = matches
                                 showSlashCommands = !matchedCommands.isEmpty
@@ -824,4 +829,3 @@ struct ComposerIconButton: View {
         .onHover { isHovered = $0 }
     }
 }
-

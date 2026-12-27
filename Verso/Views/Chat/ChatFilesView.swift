@@ -144,7 +144,7 @@ struct ChatFilesDialog: View {
             }
         }
         .padding(DS.Space.l)
-        .frame(width: 520)
+        .frame(maxWidth: 520)
         .task { await reload() }
         .confirmationDialog(L("Arbeitsordner dieses Chats zurücksetzen?"), isPresented: $confirmReset) {
             Button(L("Zurücksetzen"), role: .destructive) {

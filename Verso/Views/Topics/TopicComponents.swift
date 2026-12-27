@@ -216,9 +216,9 @@ struct TopicChip: View {
                 Divider()
                 Button(L("Vorschlag verwerfen")) { viewModel.dismissSuggestedTopic(for: session.id) }
             } label: {
-                Text(L("Anderes …")).uiFont(size: 11, design: .rounded)
+                Text(L("Anderes …")).uiFont(size: 11, weight: .medium, design: .rounded).foregroundStyle(.secondary)
             }
-            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
         }

@@ -94,7 +94,7 @@ struct StudyPlanDialog: View {
             content
         }
         .padding(DS.Space.l)
-        .frame(width: 580)
+        .frame(maxWidth: 580)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear(perform: load)
         .onDisappear { task?.cancel() }
@@ -210,7 +210,7 @@ struct StudyPlanDialog: View {
             }
             HStack {
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(usePretest ? L("Weiter zum Vortest") : L("Plan erstellen")) {
                     usePretest ? startPretest() : generate()
                 }
@@ -242,7 +242,7 @@ struct StudyPlanDialog: View {
                             Text("\(index + 1). \(questions[index])").uiFont(.callout, weight: .medium)
                                 .fixedSize(horizontal: false, vertical: true)
                             TextField(L("Deine Antwort"), text: binding(for: index), axis: .vertical)
-                                .textFieldStyle(.roundedBorder)
+                                .modifier(SettingsFieldStyle())
                                 .lineLimit(1...4)
                         }
                     }
@@ -251,9 +251,9 @@ struct StudyPlanDialog: View {
             }
             .frame(maxHeight: 400)
             HStack {
-                Button(L("Zurück")) { stage = .setup }
+                Button(L("Zurück")) { stage = .setup }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(L("Plan erstellen")) { generate() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
@@ -317,6 +317,7 @@ struct StudyPlanDialog: View {
                 task?.cancel()
                 stage = .setup
             }
+            .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
         }
         .frame(maxWidth: .infinity, minHeight: 180)
     }
@@ -327,9 +328,9 @@ struct StudyPlanDialog: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(L("Zurück")) { stage = .setup }
+                Button(L("Zurück")) { stage = .setup }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(L("Erneut versuchen")) { usePretest && questions.isEmpty ? startPretest() : generate() }
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
             }
@@ -364,10 +365,10 @@ struct StudyPlanDialog: View {
             .frame(maxHeight: 440)
             HStack {
                 if !startInEditor {
-                    Button(L("Zurück")) { stage = .setup }
+                    Button(L("Zurück")) { stage = .setup }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary))
                 }
                 Spacer()
-                Button(L("Abbrechen")) { closeOverlay?() }.keyboardShortcut(.cancelAction)
+                Button(L("Abbrechen")) { closeOverlay?() }.buttonStyle(SoftActionButtonStyle(tint: DS.Ink.primary)).keyboardShortcut(.cancelAction)
                 Button(startInEditor ? L("Sichern") : L("Plan anheften")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(SoftActionButtonStyle(tint: DS.Ink.accent, prominent: true))
@@ -423,6 +424,7 @@ private struct PlanStepEditorRow: View {
     let isLast: Bool
     let onMove: (Int) -> Void
     let onDelete: () -> Void
+    @Environment(\.uiScale) private var scale
 
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.s) {
@@ -437,6 +439,8 @@ private struct PlanStepEditorRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            // Die Symbole sind verschieden breit; die Titel beginnen trotzdem untereinander.
+            .frame(width: 24 * max(1, scale))
             .help(step.kind.title)
             .accessibilityLabel(L("Art: \(step.kind.title)"))
 
@@ -580,6 +584,7 @@ struct PlanStepRow: View {
     var isNext = false
     var showsTopic = false
     @State private var isHovered = false
+    @Environment(\.uiScale) private var scale
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
@@ -601,7 +606,7 @@ struct PlanStepRow: View {
                         TopicDot(color: topic.color.color, size: 6)
                         Text(topic.name + ":").foregroundStyle(.secondary)
                     }
-                    Image(systemName: step.kind.symbol).uiFont(size: 10).foregroundStyle(.secondary)
+                    Image(systemName: step.kind.symbol).uiFont(size: 10).foregroundStyle(.secondary).frame(width: 14 * max(1, scale))
                     Text(step.title)
                         .strikethrough(step.isDone)
                         .foregroundStyle(step.isDone ? .secondary : .primary)

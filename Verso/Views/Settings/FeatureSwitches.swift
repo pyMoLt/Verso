@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Funktionen
 //
 // Wenige Schalter für das, was Verso kann. Aus heißt: Werkzeug und Knöpfe im Chat
-// verschwinden, die Einstellungsseite bleibt. Die Details liegen in den Bereichen Recherche, Werkzeuge und MCP-Server.
+// verschwinden, die Einstellungsseite bleibt. Jeder Schalter steht oben auf der Seite seiner Funktion.
 
 enum Feature: String, CaseIterable, Identifiable {
     case research, python, tools, mcp, readAloud, transcription, overlay
@@ -91,10 +91,8 @@ enum FeatureSwitches {
             viewModel.mcpEnabled = on
         case .readAloud:
             viewModel.readAloudEnabled = on
-            if on { viewModel.adoptSpeechModels() }
         case .transcription:
             viewModel.transcriptionEnabled = on
-            if on { viewModel.adoptSpeechModels() }
         case .overlay:
             viewModel.overlayEnabled = on
             if on { OverlayWarmup.runIfNeeded() }
@@ -127,90 +125,6 @@ struct FeatureSwitchCard: View {
                     .controlSize(.large)
                     .labelsHidden()
                     .accessibilityLabel(feature.title)
-            }
-        }
-    }
-}
-
-struct FeaturesTabView: View {
-    @ObservedObject var viewModel: ChatViewModel
-    /// Springt zu den Details eines Schalters (Bereich der Gruppe „Funktionen“).
-    let showDetails: (SettingsTab) -> Void
-    /// Werkzeug-Schalter sind nicht @Published: neu lesen nach jeder Änderung.
-    @State private var revision = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.l) {
-            settingsSection(icon: "square.grid.2x2.fill", title: L("Funktionen"), tint: DS.Accent.emerald) {
-                VStack(alignment: .leading, spacing: DS.Space.s) {
-                    row(.research, icon: "globe", tint: DS.Accent.cyan,
-                        title: L("Web-Recherche"), subtitle: L("Suche im Netz und Webseiten lesen, für belegte Antworten"),
-                        details: .search)
-                    SettingsHairline()
-                    row(.python, icon: "terminal", tint: DS.Accent.indigo,
-                        title: Feature.python.title, subtitle: Feature.python.summary,
-                        details: .tools)
-                    SettingsHairline()
-                    row(.tools, icon: "wrench.and.screwdriver", tint: DS.Accent.emerald,
-                        title: L("Werkzeuge"), subtitle: L("Rechner, frühere Screenshots ansehen, Quiz-Karten"),
-                        details: .tools)
-                    SettingsHairline()
-                    row(.mcp, icon: "point.3.connected.trianglepath.dotted", tint: DS.Accent.indigo,
-                        title: L("MCP-Server und CLI"),
-                        subtitle: viewModel.mcpServers.isEmpty
-                            ? L("Eigene Werkzeuge anschließen – noch kein Server eingetragen")
-                            : L("Eigene Werkzeuge anschließen – \(viewModel.mcpServers.filter(\.isEnabled).count) von \(viewModel.mcpServers.count) Servern an"),
-                        details: .mcp)
-                    SettingsHairline()
-                    row(.readAloud, icon: "speaker.wave.2", tint: DS.Accent.indigo,
-                        title: L("Vorlesen"), subtitle: L("Antworten und Karten auf dem Gerät vorlesen"),
-                        details: .readAloud)
-                    SettingsHairline()
-                    row(.transcription, icon: "waveform", tint: DS.Accent.cyan,
-                        title: L("Transkription"), subtitle: L("Diktat und Audiodateien auf dem Gerät"),
-                        details: .transcription)
-                    SettingsHairline()
-                    row(.overlay, icon: "viewfinder", tint: DS.Accent.brand,
-                        title: L("Overlay"), subtitle: L("Verso über jedem Dokument: vorlesen lassen, markieren, fragen"),
-                        details: .overlay)
-                }
-                .id(revision)
-            }
-            Text(L("Ausgeschaltete Funktionen verschwinden aus dem Chat und aus dem Modell-Auftrag. Ihre Einstellungen bleiben in der Seitenleiste erreichbar."))
-                .uiFont(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func row(_ feature: Feature, icon: String, tint: Color, title: String, subtitle: String,
-                     details: SettingsTab) -> some View {
-        let isOn = FeatureSwitches.isOn(feature, viewModel)
-        return SettingsRow(title: title, subtitle: subtitle, icon: icon, tint: tint) {
-            HStack(spacing: DS.Space.m) {
-                Group {
-                    Button {
-                        showDetails(details)
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text(L("Details"))
-                            Image(systemName: "chevron.right").uiFont(size: 9, weight: .bold)
-                        }
-                        .uiFont(size: 12, weight: .medium, design: .rounded)
-                        .foregroundStyle(DS.Ink.accent)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L("Details zu \(title)"))
-                }
-                Toggle("", isOn: Binding(
-                    get: { isOn },
-                    set: { value in
-                        FeatureSwitches.set(feature, value, viewModel)
-                        revision += 1
-                    }))
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .accessibilityLabel(title)
             }
         }
     }

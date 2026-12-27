@@ -88,13 +88,15 @@ nonisolated enum VoiceCatalog {
     }
 }
 
-/// Spielt Hörproben: mitgeliefert oder, bei geladenem Modell, frisch erzeugt.
+/// Spielt Hörproben: mitgeliefert oder, bei geladenem Modell, frisch erzeugt. Läuft gerade das Vorlesen, pausiert es
+/// so lange.
 @MainActor
 final class VoiceSamplePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var playing: String?
     @Published var errorMessage: String?
     private var player: AVAudioPlayer?
     private var task: Task<Void, Never>?
+    private var hasPausedReading = false
 
     static func canPlay(_ voice: SpeechVoice) -> Bool {
         VoiceCatalog.sampleURL(voice) != nil || voice.engine == .apple || isReady(voice)
@@ -111,30 +113,40 @@ final class VoiceSamplePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
         if wasPlaying { return }
         errorMessage = nil
         playing = voice.id
-        if let url = VoiceCatalog.sampleURL(voice), let player = try? AVAudioPlayer(contentsOf: url) {
-            player.delegate = self
-            self.player = player
-            player.play()
-            return
+        if ReadAloudController.shared.state == .playing {
+            ReadAloudController.shared.togglePause()
+            hasPausedReading = true
         }
+        if let url = VoiceCatalog.sampleURL(voice), let player = try? AVAudioPlayer(contentsOf: url) { return play(player) }
         task = Task { [weak self] in
             do {
-                try await ReadAloudController.shared.speakAndWait(ReadAloudSettingsView.sampleText(voice.language), voice: voice)
+                let audio = try await SpeechEngineHost.shared.synthesize(ReadAloudSettingsView.sampleText(voice.language), voice: voice, speed: 1)
+                if !ReadAloudController.shared.isActive { SpeechEngineHost.shared.finishedSpeaking() }
+                try Task.checkCancellation()
+                self?.play(try AVAudioPlayer(data: audio.wavData))
             } catch is CancellationError {
             } catch {
+                self?.stop()
                 self?.errorMessage = (error as? LocalizedError)?.errorDescription ?? UserFacingError.reason(error)
             }
-            if self?.playing == voice.id { self?.playing = nil }
         }
     }
 
-    func stop() {
+    private func play(_ player: AVAudioPlayer) {
+        player.delegate = self
+        self.player = player
+        player.play()
+    }
+
+    /// - continuesReading: Ein angehaltenes Vorlesen geht weiter. Nicht, wenn gleich eine neue Stimme übernimmt.
+    func stop(continuesReading: Bool = true) {
         player?.stop()
         player = nil
-        if task != nil { ReadAloudController.shared.stopSpeaking() }
         task?.cancel()
         task = nil
         playing = nil
+        if hasPausedReading, continuesReading, ReadAloudController.shared.state == .paused { ReadAloudController.shared.togglePause() }
+        hasPausedReading = false
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
